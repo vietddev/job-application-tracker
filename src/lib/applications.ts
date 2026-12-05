@@ -1,8 +1,8 @@
 import { Prisma } from "@/generated/prisma/client";
-import { parseMatchDetails } from "@/lib/ats/score";
+import { resolveCvLink } from "@/lib/cv/link";
+import { parseMatchDetails } from "@/lib/cv/job-match";
 import { salaryOverlaps } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
-import { ResumeAccessError, authorizeResumeLink } from "@/lib/resume/access";
 import { decimalToNumber, moneyToDecimalString, type SalaryPeriod } from "@/lib/salary";
 import type { ApplicationDTO, Filters, Stage } from "@/lib/types";
 import { parseISODate, type ApplicationInput } from "@/lib/validators";
@@ -19,7 +19,7 @@ type ApplicationRow = {
   notes: string;
   stage: Stage;
   jobDescription: string | null;
-  resumeId: string | null;
+  cvFileId: string | null;
   matchScore: number | null;
   matchDetails: Prisma.JsonValue;
   matchCheckedAt: Date | null;
@@ -40,7 +40,7 @@ export function toApplicationDTO(row: ApplicationRow): ApplicationDTO {
     notes: row.notes,
     stage: row.stage,
     jobDescription: row.jobDescription,
-    resumeId: row.resumeId,
+    cvFileId: row.cvFileId,
     matchScore: row.matchScore,
     matchDetails: parseMatchDetails(row.matchDetails),
     matchCheckedAt: row.matchCheckedAt?.toISOString() ?? null,
@@ -55,19 +55,8 @@ function toDTO(row: ApplicationRow) {
 
 export type ApplicationExtras = {
   jobDescription: string;
-  resumeId: string | null;
+  cvFileId: string | null;
 };
-
-async function resolveResumeLink(userId: string, resumeId: string | null) {
-  if (resumeId == null || resumeId === "") return null;
-  const resume = await prisma.resume.findFirst({
-    where: { id: resumeId, userId },
-    select: { id: true, userId: true },
-  });
-  const decision = authorizeResumeLink(userId, resumeId, resume);
-  if (!decision.ok) throw new ResumeAccessError();
-  return decision.resumeId;
-}
 
 function filterNumbers(filters: Filters) {
   const salaryMin = filters.salaryMin === "" ? null : Number(filters.salaryMin);
@@ -146,7 +135,7 @@ export async function createApplication(
 ) {
   const dateApplied = parseISODate(input.dateApplied);
   if (!dateApplied) throw new Error("Invalid date");
-  const link = extras ? await resolveResumeLink(userId, extras.resumeId) : null;
+  const link = extras ? await resolveCvLink(userId, extras.cvFileId) : null;
 
   const row = await prisma.application.create({
     data: {
@@ -159,7 +148,7 @@ export async function createApplication(
       notes: input.notes,
       stage: input.stage,
       jobDescription: extras?.jobDescription.trim() ? extras.jobDescription.trim() : null,
-      resumeId: link,
+      cvFileId: link,
     },
   });
   return toDTO(row);
@@ -191,11 +180,11 @@ export async function updateApplication(
   if (extras) {
     const current = await owned(userId, id);
     if (!current) return null;
-    const link = await resolveResumeLink(userId, extras.resumeId);
+    const link = await resolveCvLink(userId, extras.cvFileId);
     const jobDescription = extras.jobDescription.trim() ? extras.jobDescription.trim() : null;
     data.jobDescription = jobDescription;
-    data.resumeId = link;
-    if ((current.jobDescription ?? null) !== jobDescription || (current.resumeId ?? null) !== link) {
+    data.cvFileId = link;
+    if ((current.jobDescription ?? null) !== jobDescription || (current.cvFileId ?? null) !== link) {
       data.matchScore = null;
       data.matchDetails = Prisma.DbNull;
       data.matchCheckedAt = null;

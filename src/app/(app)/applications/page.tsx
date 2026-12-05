@@ -4,7 +4,7 @@ import { ApplicationsClient } from "@/components/applications/applications-clien
 import { listApplications } from "@/lib/applications";
 import { getCurrentUser } from "@/lib/auth";
 import { exportApplicationsHref, hasActiveFilters, parseFilters, parseView } from "@/lib/filters";
-import { listResumeSummaries } from "@/lib/resumes";
+import { listCvSummaries } from "@/lib/cv/files";
 import { EMPTY_FILTERS } from "@/lib/types";
 import { redirect } from "next/navigation";
 
@@ -21,9 +21,9 @@ export default async function ApplicationsPage({
   const params = await searchParams;
   const filters = parseFilters(params);
   const view = parseView(params);
-  const [applications, resumes] = await Promise.all([
+  const [applications, cvs] = await Promise.all([
     listApplications(user.id, filters),
-    listResumeSummaries(user.id),
+    listCvSummaries(user.id),
   ]);
 
   return (
@@ -31,7 +31,7 @@ export default async function ApplicationsPage({
       <ApplicationFilters filters={filters} view={view} />
       <ApplicationsClient
         applications={applications}
-        resumes={resumes}
+        cvs={cvs}
         view={view}
         filtered={hasActiveFilters(filters)}
         exportHref={exportApplicationsHref(filters)}

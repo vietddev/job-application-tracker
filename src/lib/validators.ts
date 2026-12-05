@@ -87,7 +87,7 @@ export const applicationFormSchema = applicationSchema.and(
       .max(20_000, "Job description is too long")
       .optional()
       .default(""),
-    resumeId: z
+    cvFileId: z
       .string()
       .trim()
       .max(200)

@@ -1,0 +1,18 @@
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import { CvDetail } from "@/components/cv/cv-detail";
+import { getCurrentUser } from "@/lib/auth";
+import { getCv } from "@/lib/cv/files";
+
+export const metadata: Metadata = { title: "CV check" };
+
+export default async function CvDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/api/auth/clear");
+
+  const { id } = await params;
+  const cv = await getCv(user.id, id);
+  if (!cv) notFound();
+
+  return <CvDetail cv={cv} />;
+}

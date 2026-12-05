@@ -17,20 +17,20 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { STAGE_META } from "@/lib/stages";
-import type { ResumeSummary } from "@/lib/resumes";
+import type { CvSummary } from "@/lib/cv/files";
 import type { ApplicationDTO, Stage, ViewMode } from "@/lib/types";
 import { cn } from "cn";
 
 export function ApplicationsClient({
   applications,
-  resumes,
+  cvs,
   view,
   filtered,
   exportHref,
   exportAllHref,
 }: {
   applications: ApplicationDTO[];
-  resumes: ResumeSummary[];
+  cvs: CvSummary[];
   view: ViewMode;
   filtered: boolean;
   exportHref: string;
@@ -151,7 +151,7 @@ export function ApplicationsClient({
         open={dialogOpen}
         formKey={formKey}
         application={editing}
-        resumes={resumes}
+        cvs={cvs}
         onOpenChange={setDialogOpen}
         onSaved={() => {
           toast.success(editing ? "Application updated" : "Application added");

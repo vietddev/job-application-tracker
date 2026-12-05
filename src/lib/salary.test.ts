@@ -151,7 +151,7 @@ describe("application schema", () => {
       salaryMin: 12.59,
       salaryMax: null,
       jobDescription: "",
-      resumeId: null,
+      cvFileId: null,
     });
     assert.equal(yearly.success, true);
     if (!yearly.success) return;

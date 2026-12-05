@@ -1,55 +1,118 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
-import { FIT_LABEL, WEIGHTS, matchBadgeClass, type MatchDetails, type MatchFix } from "@/lib/ats/score";
-import { RewritePicker } from "@/components/resumes/rewrite-picker";
-import { Button } from "@/components/ui/button";
+import { FIT_LABEL, MATCH_WEIGHTS, type MatchDetails } from "@/lib/cv/job-match";
+import { matchBadgeClass } from "@/lib/ats/score";
+import type { CvSummary } from "@/lib/cv/files";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { ApplicationDTO } from "@/lib/types";
 import { cn } from "cn";
 
-const BREAKDOWN: { key: keyof typeof WEIGHTS; label: string }[] = [
+const BREAKDOWN: { key: keyof typeof MATCH_WEIGHTS; label: string }[] = [
   { key: "keywords", label: "Keyword match" },
   { key: "experience", label: "Experience relevance" },
-  { key: "bullets", label: "Bullet quality" },
-  { key: "completeness", label: "Section completeness" },
-  { key: "formatting", label: "Formatting" },
+  { key: "quality", label: "Overall CV quality" },
 ];
+
+const ACCEPT = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 export function MatchPanel({
   application,
+  cvs,
+  selectedCvId,
+  onCvChange,
+  onUpload,
+  uploading,
   details,
   checkedAt,
   note,
   pending,
   onCheck,
-  onRewriteApplied,
 }: {
   application: ApplicationDTO;
+  cvs: CvSummary[];
+  selectedCvId: string;
+  onCvChange: (cvFileId: string) => void;
+  onUpload: (file: File) => Promise<void>;
+  uploading: boolean;
   details: MatchDetails | null;
   checkedAt: string | null;
   note: string | null;
   pending: boolean;
   onCheck: () => void;
-  onRewriteApplied: (fix: MatchFix, text: string) => Promise<void>;
 }) {
+  const cvItems = {
+    none: "No CV",
+    ...Object.fromEntries(cvs.map((cv) => [cv.id, cv.name])),
+  };
+  const legacyScore = application.matchScore != null && !details;
+
   return (
     <section className="rounded-xl bg-muted/40 p-3 ring-1 ring-foreground/10">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-heading text-lg tracking-tight">Estimated fit</h3>
-          <p className="text-xs text-muted-foreground">An estimate for this resume and job description, not an official ATS score.</p>
+          <p className="text-xs text-muted-foreground">
+            An estimate for this CV and job description, not an official ATS score.
+          </p>
         </div>
-        <Button type="button" onClick={onCheck} disabled={pending}>
+        <Button type="button" onClick={onCheck} disabled={pending || uploading}>
           {pending ? "Checking…" : "Check match"}
         </Button>
       </div>
 
+      <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <div>
+          <label htmlFor="dialog-cv" className="text-sm font-medium">
+            CV version
+          </label>
+          <Select
+            items={cvItems}
+            value={selectedCvId}
+            onValueChange={(value) => {
+              if (value) onCvChange(value);
+            }}
+          >
+            <SelectTrigger id="dialog-cv" className="mt-1.5 w-full">
+              <SelectValue placeholder="No CV" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">No CV</SelectItem>
+              {cvs.map((cv) => (
+                <SelectItem key={cv.id} value={cv.id}>
+                  {cv.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <UploadButton uploading={uploading} onUpload={onUpload} />
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Uploading from here adds a CV version and selects it. Harbor stores the text it reads, not the original file.
+      </p>
+
       {note && <p className="mt-3 text-sm text-muted-foreground">{note}</p>}
 
-      {!details || application.matchScore == null ? (
+      {legacyScore ? (
+        <div className="mt-3">
+          <p className={cn("inline-flex rounded-xl px-3 py-1 text-3xl font-semibold tabular-nums", matchBadgeClass(application.matchScore ?? 0))}>
+            {application.matchScore}
+          </p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            This estimate was saved before CV upload. Check match again to refresh the keyword breakdown. The number on the board stays until you do.
+          </p>
+        </div>
+      ) : !details || application.matchScore == null ? (
         <p className="mt-3 text-sm text-muted-foreground">
-          Save a job description and a resume, then check match. The score is stored on this application.
+          Paste a job description, pick a CV, and check match. The score is stored on this application.
         </p>
       ) : (
         <div className="mt-3 space-y-4">
@@ -61,7 +124,13 @@ export function MatchPanel({
               <p className="text-sm font-medium capitalize">{FIT_LABEL}</p>
               {checkedAt && (
                 <p className="text-xs text-muted-foreground">
-                  Checked {new Date(checkedAt).toLocaleString("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                  Checked{" "}
+                  {new Date(checkedAt).toLocaleString("en", {
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
                 </p>
               )}
             </div>
@@ -73,7 +142,7 @@ export function MatchPanel({
                 <div className="flex justify-between text-xs">
                   <span>
                     {item.label}
-                    <span className="text-muted-foreground"> · {WEIGHTS[item.key]}%</span>
+                    <span className="text-muted-foreground"> · {MATCH_WEIGHTS[item.key]}%</span>
                   </span>
                   <span className="tabular-nums">{details.breakdown[item.key]}</span>
                 </div>
@@ -84,31 +153,18 @@ export function MatchPanel({
             ))}
           </ul>
 
-          <KeywordList title="Matched" keywords={details.matchedKeywords} empty="No keywords matched yet." tone="matched" />
-          <KeywordList title="Missing" keywords={details.missingKeywords} empty="No missing keywords." tone="missing" />
+          <KeywordList title="Matched" keywords={details.matchedKeywords} highlighted={[]} empty="No keywords matched yet." tone="matched" />
+          <KeywordList
+            title="Missing"
+            keywords={details.missingKeywords}
+            highlighted={details.highlightedMissing}
+            empty="No missing keywords."
+            tone="missing"
+          />
 
-          <div>
-            <h4 className="text-sm font-medium">Fixes</h4>
-            {details.fixes.length === 0 ? (
-              <p className="mt-1 text-sm text-muted-foreground">Nothing obvious to change.</p>
-            ) : (
-              <ul className="mt-2 space-y-2">
-                {details.fixes.map((fix) => (
-                  <FixRow
-                    key={fix.id}
-                    fix={fix}
-                    applicationId={application.id}
-                    resumeId={application.resumeId}
-                    onRewriteApplied={onRewriteApplied}
-                  />
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {application.resumeId && (
-            <Link href={`/resumes/${application.resumeId}?application=${application.id}`} className="inline-flex text-sm text-primary hover:underline">
-              Edit this resume with the missing keywords in mind
+          {application.cvFileId && (
+            <Link href={`/cv/${application.cvFileId}`} className="inline-flex text-sm text-primary hover:underline">
+              See what Harbor read on this CV
             </Link>
           )}
         </div>
@@ -117,17 +173,42 @@ export function MatchPanel({
   );
 }
 
+function UploadButton({ uploading, onUpload }: { uploading: boolean; onUpload: (file: File) => Promise<void> }) {
+  return (
+    <div>
+      <p className="text-sm font-medium sm:sr-only">Upload</p>
+      <label className={cn(buttonVariants({ variant: "outline" }), "mt-1.5 w-full cursor-pointer sm:w-auto", uploading && "pointer-events-none opacity-50")}>
+        {uploading ? "Uploading…" : "Upload CV"}
+        <input
+          type="file"
+          accept={ACCEPT}
+          className="sr-only"
+          disabled={uploading}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void onUpload(file);
+          }}
+        />
+      </label>
+    </div>
+  );
+}
+
 function KeywordList({
   title,
   keywords,
+  highlighted,
   empty,
   tone,
 }: {
   title: string;
   keywords: string[];
+  highlighted: string[];
   empty: string;
   tone: "matched" | "missing";
 }) {
+  const important = new Set(highlighted.map((keyword) => keyword.toLowerCase()));
   return (
     <div>
       <h4 className="text-sm font-medium">{title}</h4>
@@ -135,57 +216,28 @@ function KeywordList({
         <p className="mt-1 text-sm text-muted-foreground">{empty}</p>
       ) : (
         <ul className="mt-1 flex flex-wrap gap-1.5">
-          {keywords.map((keyword) => (
-            <li
-              key={keyword}
-              className={cn(
-                "rounded-full px-2 py-0.5 text-xs",
-                tone === "matched" ? "bg-primary/15 text-primary" : "bg-destructive/10 text-destructive",
-              )}
-            >
-              {keyword}
-            </li>
-          ))}
+          {keywords.map((keyword) => {
+            const marked = tone === "missing" && important.has(keyword.toLowerCase());
+            return (
+              <li
+                key={keyword}
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-xs",
+                  tone === "matched" && "bg-primary/15 text-primary",
+                  tone === "missing" && !marked && "bg-destructive/10 text-destructive",
+                  marked && "bg-amber-500/20 font-semibold text-amber-950 ring-1 ring-amber-500/50 dark:text-amber-100",
+                )}
+              >
+                {keyword}
+                {marked && <span className="sr-only">, important missing keyword</span>}
+              </li>
+            );
+          })}
         </ul>
       )}
+      {tone === "missing" && highlighted.length > 0 && (
+        <p className="mt-1 text-xs text-muted-foreground">Highlighted keywords are the ones this job description repeats most.</p>
+      )}
     </div>
-  );
-}
-
-function FixRow({
-  fix,
-  applicationId,
-  resumeId,
-  onRewriteApplied,
-}: {
-  fix: MatchFix;
-  applicationId: string;
-  resumeId: string | null;
-  onRewriteApplied: (fix: MatchFix, text: string) => Promise<void>;
-}) {
-  const [saved, setSaved] = useState(false);
-  const canRewrite = fix.canRewrite && Boolean(fix.bulletText) && Boolean(resumeId);
-
-  return (
-    <li className="rounded-lg bg-card p-2.5 ring-1 ring-foreground/10">
-      <p className="text-sm font-medium">{fix.title}</p>
-      <p className="mt-0.5 text-xs text-muted-foreground">{fix.detail}</p>
-      {canRewrite && fix.bulletText ? (
-        <div className="mt-2">
-          <RewritePicker
-            bullet={fix.bulletText}
-            applicationId={applicationId}
-            keyword={fix.keyword}
-            label="Rewrite"
-            onUse={(text) => {
-              void onRewriteApplied(fix, text).then(() => setSaved(true));
-            }}
-          />
-          {saved && (
-            <p className="mt-2 text-xs text-muted-foreground">Saved to the resume. Check match again to refresh the score.</p>
-          )}
-        </div>
-      ) : null}
-    </li>
   );
 }

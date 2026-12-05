@@ -1,8 +1,8 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { extractKeywordsHeuristic } from "../src/lib/ats/keywords";
-import { scoreResume } from "../src/lib/ats/score";
-import type { ResumeContent } from "../src/lib/resume/content";
+import { analyzeCvText } from "../src/lib/cv/analyze";
+import { scoreJobMatch } from "../src/lib/cv/job-match";
 import { PrismaClient, type Stage } from "../src/generated/prisma/client";
 
 const prisma = new PrismaClient();
@@ -239,6 +239,7 @@ async function seedUser(email: string, name: string, passwordHash: string, apps:
     create: { email, name, passwordHash },
   });
   await prisma.application.deleteMany({ where: { userId: user.id } });
+  await prisma.cvFile.deleteMany({ where: { userId: user.id } });
   await prisma.resume.deleteMany({ where: { userId: user.id } });
   await prisma.keywordCache.deleteMany({ where: { userId: user.id } });
   await prisma.aiUsage.deleteMany({ where: { userId: user.id } });
@@ -283,83 +284,49 @@ Requirements
 - Comfort pairing with product designers
 - Git, testing, and code review`;
 
-function mayaResume(): ResumeContent {
-  return {
-    contact: {
-      fullName: "Maya Chen",
-      email: "demo@harbor.dev",
-      phone: "555-0148",
-      location: "Brooklyn, NY",
-      website: "https://mayachen.design",
-    },
-    summary:
-      "Product designer who builds design systems, prototypes in Figma, and partners with research and engineering on editor tools.",
-    experience: [
-      {
-        id: "exp-northwind",
-        title: "Product Designer",
-        company: "Northwind",
-        location: "New York, NY",
-        startDate: "2021",
-        endDate: "Present",
-        bullets: [
-          {
-            id: "b-system",
-            text: "Designed a design system in Figma used by 4 product squads.",
-          },
-          {
-            id: "b-research",
-            text: "Led user research and prototyping for the editor with engineers and PMs.",
-          },
-          {
-            id: "b-a11y",
-            text: "Improved accessibility of core flows after an audit with the content team.",
-          },
-        ],
-      },
-      {
-        id: "exp-lumen",
-        title: "Visual Designer",
-        company: "Lumen",
-        location: "New York, NY",
-        startDate: "2018",
-        endDate: "2021",
-        bullets: [
-          {
-            id: "b-visual",
-            text: "Shipped visual design for marketing pages and a small product surface.",
-          },
-        ],
-      },
-    ],
-    education: [
-      {
-        id: "ed-risd",
-        school: "Rhode Island School of Design",
-        degree: "BFA",
-        field: "Graphic Design",
-        startDate: "2014",
-        endDate: "2018",
-        details: "",
-      },
-    ],
-    projects: [
-      {
-        id: "pr-harbor",
-        name: "Search tracker",
-        url: "",
-        description: "A personal board for product design applications.",
-        bullets: [],
-      },
-    ],
-    skills: ["Figma", "design systems", "prototyping", "user research", "accessibility", "visual design"],
-  };
-}
+const MAYA_CV = `Maya Chen
+demo@harbor.dev · Brooklyn, NY
+
+Summary
+Product designer who builds design systems, prototypes in Figma, and partners with research and engineering on editor tools.
+
+Experience
+Product Designer, Northwind — New York, NY
+2021 – Present
+• Designed a design system in Figma used by 4 product squads.
+• Led user research and prototyping for the editor with engineers and PMs.
+• Responsible for various design tasks across the marketing site.
+• Improved accessibility of core flows after an audit with the content team.
+
+Visual Designer, Lumen — New York, NY
+2018 – 2021
+• Shipped visual design for marketing pages and a small product surface.
+
+Education
+BFA Graphic Design, Rhode Island School of Design
+2014 – 2018
+
+Skills
+Figma, design systems, prototyping, user research, accessibility, visual design
+| Tool | Level |
+| Figma | Daily |
+`;
 
 async function seedMayaMatch(userId: string) {
-  const content = mayaResume();
-  const resume = await prisma.resume.create({
-    data: { userId, name: "Product design", content },
+  const analysis = analyzeCvText(MAYA_CV, { hasTable: true });
+  const cv = await prisma.cvFile.create({
+    data: {
+      userId,
+      name: "Maya Chen CV",
+      originalFilename: "maya-chen-cv.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: Buffer.byteLength(MAYA_CV),
+      extractedText: analysis.text,
+      sections: analysis.sections,
+      issues: analysis.issues,
+      overallScore: analysis.overallScore,
+      overallDetails: analysis.overallDetails,
+    },
   });
   const scored = [
     { company: "Notion", role: "Product Designer", jobDescription: NOTION_JD },
@@ -367,17 +334,20 @@ async function seedMayaMatch(userId: string) {
   ];
   for (const item of scored) {
     const keywords = extractKeywordsHeuristic(item.jobDescription);
-    const details = scoreResume({
-      resume: content,
+    const details = scoreJobMatch({
+      text: analysis.text,
+      experienceText: analysis.sections.experience.text,
       keywords,
       targetRole: item.role,
+      overallScore: analysis.overallScore,
       keywordSource: "heuristic",
+      jobDescription: item.jobDescription,
     });
     await prisma.application.updateMany({
       where: { userId, company: item.company, role: item.role },
       data: {
         jobDescription: item.jobDescription,
-        resumeId: resume.id,
+        cvFileId: cv.id,
         matchScore: details.score,
         matchDetails: details,
         matchCheckedAt: new Date(),

@@ -2,10 +2,10 @@ import "server-only";
 
 import { toApplicationDTO } from "@/lib/applications";
 import { keywordsForJob } from "@/lib/ai/extract-keywords";
-import { scoreResume } from "@/lib/ats/score";
+import { readOwnedCv } from "@/lib/cv/access";
+import { scoreJobMatch } from "@/lib/cv/job-match";
+import { parseSections } from "@/lib/cv/sections";
 import { prisma } from "@/lib/prisma";
-import { readOwnedResume } from "@/lib/resume/access";
-import { parseResumeContent } from "@/lib/resume/content";
 
 export async function checkApplicationMatch(userId: string, applicationId: string) {
   const application = await prisma.application.findFirst({
@@ -19,28 +19,27 @@ export async function checkApplicationMatch(userId: string, applicationId: strin
   if (!jobDescription) {
     return { ok: false as const, status: 400, error: "Add a job description before checking match." };
   }
-  if (!application.resumeId) {
-    return { ok: false as const, status: 400, error: "Choose a resume before checking match." };
+  if (!application.cvFileId) {
+    return { ok: false as const, status: 400, error: "Choose a CV before checking match." };
   }
 
-  const resume = await prisma.resume.findFirst({
-    where: { id: application.resumeId, userId },
+  const cv = await prisma.cvFile.findFirst({
+    where: { id: application.cvFileId, userId },
   });
-  if (!readOwnedResume(userId, resume) || !resume) {
-    return { ok: false as const, status: 400, error: "Choose a resume before checking match." };
+  if (!readOwnedCv(userId, cv) || !cv) {
+    return { ok: false as const, status: 400, error: "Choose a CV before checking match." };
   }
 
-  const content = parseResumeContent(resume.content);
-  if (!content) {
-    return { ok: false as const, status: 400, error: "That resume could not be read." };
-  }
-
+  const sections = parseSections(cv.sections);
   const extracted = await keywordsForJob(userId, jobDescription);
-  const details = scoreResume({
-    resume: content,
+  const details = scoreJobMatch({
+    text: cv.extractedText,
+    experienceText: sections?.experience.text ?? "",
     keywords: extracted.keywords,
     targetRole: application.role,
+    overallScore: cv.overallScore ?? 0,
     keywordSource: extracted.source,
+    jobDescription,
   });
 
   await prisma.application.updateMany({
