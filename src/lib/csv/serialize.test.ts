@@ -43,7 +43,7 @@ describe("serializeApplicationsCsv", () => {
     assert.match(csv, /\r\n/);
     assert.equal(
       csv.slice(1).split("\r\n")[0],
-      "Company,Role,Job link,Date applied,Salary range,Stage,Notes,Created,Updated",
+      "Company,Role,Job link,Date applied,Salary range,Stage,Notes,Estimated fit,Created,Updated",
     );
 
     const parsed = parseCsv(csv);
@@ -157,6 +157,7 @@ describe("serializeApplicationsCsv", () => {
         salaryMax: 100000,
         notes: "Referral from Mai",
         stage: "APPLIED",
+        matchScore: 78,
       }),
     ];
 
@@ -176,10 +177,14 @@ describe("serializeApplicationsCsv", () => {
         ["Salary range", "salary"],
         ["Stage", "stage"],
         ["Notes", "notes"],
+        ["Estimated fit", "ignore"],
         ["Created", "ignore"],
         ["Updated", "ignore"],
       ],
     );
+
+    assert.equal(parsed.csv.rows[0]?.[7], "");
+    assert.equal(parsed.csv.rows.at(-1)?.[7], "78");
 
     const rows = buildImportRows(parsed.csv.rows, mappings, []);
     assert.equal(rows.length, applications.length);

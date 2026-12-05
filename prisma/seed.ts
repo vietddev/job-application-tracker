@@ -1,5 +1,8 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
+import { extractKeywordsHeuristic } from "../src/lib/ats/keywords";
+import { scoreResume } from "../src/lib/ats/score";
+import type { ResumeContent } from "../src/lib/resume/content";
 import { PrismaClient, type Stage } from "../src/generated/prisma/client";
 
 const prisma = new PrismaClient();
@@ -236,6 +239,9 @@ async function seedUser(email: string, name: string, passwordHash: string, apps:
     create: { email, name, passwordHash },
   });
   await prisma.application.deleteMany({ where: { userId: user.id } });
+  await prisma.resume.deleteMany({ where: { userId: user.id } });
+  await prisma.keywordCache.deleteMany({ where: { userId: user.id } });
+  await prisma.aiUsage.deleteMany({ where: { userId: user.id } });
   await prisma.application.createMany({
     data: apps.map((app) => ({
       userId: user.id,
@@ -252,9 +258,138 @@ async function seedUser(email: string, name: string, passwordHash: string, apps:
   return user;
 }
 
+const NOTION_JD = `Product Designer
+
+Notion is hiring a product designer to shape the editor and collaboration experience.
+
+Requirements
+- 5+ years of product design experience
+- A portfolio of shipped product work, including 0-to-1 features
+- Deep experience with design systems and prototyping in Figma
+- Comfort running user research and usability testing
+- A strong point of view on accessibility and visual design
+- Cross-functional partnership with product managers and engineers
+- Clear stakeholder communication`;
+
+const VERCEL_JD = `Design Engineer
+
+We are looking for a design engineer who writes production UI.
+
+Requirements
+- Strong React and TypeScript
+- Next.js and CSS, including responsive layout
+- Experience with design systems in code
+- Frontend performance and accessibility
+- Comfort pairing with product designers
+- Git, testing, and code review`;
+
+function mayaResume(): ResumeContent {
+  return {
+    contact: {
+      fullName: "Maya Chen",
+      email: "demo@harbor.dev",
+      phone: "555-0148",
+      location: "Brooklyn, NY",
+      website: "https://mayachen.design",
+    },
+    summary:
+      "Product designer who builds design systems, prototypes in Figma, and partners with research and engineering on editor tools.",
+    experience: [
+      {
+        id: "exp-northwind",
+        title: "Product Designer",
+        company: "Northwind",
+        location: "New York, NY",
+        startDate: "2021",
+        endDate: "Present",
+        bullets: [
+          {
+            id: "b-system",
+            text: "Designed a design system in Figma used by 4 product squads.",
+          },
+          {
+            id: "b-research",
+            text: "Led user research and prototyping for the editor with engineers and PMs.",
+          },
+          {
+            id: "b-a11y",
+            text: "Improved accessibility of core flows after an audit with the content team.",
+          },
+        ],
+      },
+      {
+        id: "exp-lumen",
+        title: "Visual Designer",
+        company: "Lumen",
+        location: "New York, NY",
+        startDate: "2018",
+        endDate: "2021",
+        bullets: [
+          {
+            id: "b-visual",
+            text: "Shipped visual design for marketing pages and a small product surface.",
+          },
+        ],
+      },
+    ],
+    education: [
+      {
+        id: "ed-risd",
+        school: "Rhode Island School of Design",
+        degree: "BFA",
+        field: "Graphic Design",
+        startDate: "2014",
+        endDate: "2018",
+        details: "",
+      },
+    ],
+    projects: [
+      {
+        id: "pr-harbor",
+        name: "Search tracker",
+        url: "",
+        description: "A personal board for product design applications.",
+        bullets: [],
+      },
+    ],
+    skills: ["Figma", "design systems", "prototyping", "user research", "accessibility", "visual design"],
+  };
+}
+
+async function seedMayaMatch(userId: string) {
+  const content = mayaResume();
+  const resume = await prisma.resume.create({
+    data: { userId, name: "Product design", content },
+  });
+  const scored = [
+    { company: "Notion", role: "Product Designer", jobDescription: NOTION_JD },
+    { company: "Vercel", role: "Design Engineer", jobDescription: VERCEL_JD },
+  ];
+  for (const item of scored) {
+    const keywords = extractKeywordsHeuristic(item.jobDescription);
+    const details = scoreResume({
+      resume: content,
+      keywords,
+      targetRole: item.role,
+      keywordSource: "heuristic",
+    });
+    await prisma.application.updateMany({
+      where: { userId, company: item.company, role: item.role },
+      data: {
+        jobDescription: item.jobDescription,
+        resumeId: resume.id,
+        matchScore: details.score,
+        matchDetails: details,
+        matchCheckedAt: new Date(),
+      },
+    });
+  }
+}
+
 async function main() {
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
-  await seedUser("demo@harbor.dev", "Maya Chen", passwordHash, maya);
+  const mayaUser = await seedUser("demo@harbor.dev", "Maya Chen", passwordHash, maya);
+  await seedMayaMatch(mayaUser.id);
   await seedUser("sam@harbor.dev", "Sam Okonkwo", passwordHash, sam);
   console.log("Seeded demo@harbor.dev and sam@harbor.dev");
   console.log(`Password for both accounts: ${DEMO_PASSWORD}`);

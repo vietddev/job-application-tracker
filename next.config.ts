@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/**": ["./src/generated/prisma/*.node"],
   },
+  // Keep the PDF renderer and its yoga binary out of the webpack bundle so
+  // the serverless function loads them from node_modules.
+  serverExternalPackages: ["@react-pdf/renderer"],
 
   // Fully per-user pages. Cache Components prerenders a static shell and
   // rejects request-time reads (cookies, new Date) unless every one of them

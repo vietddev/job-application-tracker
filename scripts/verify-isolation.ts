@@ -9,6 +9,17 @@ import {
   updateApplication,
   updateApplicationStage,
 } from "../src/lib/applications";
+import { consumeAiCall } from "../src/lib/ai/rate-limit";
+import { ResumeAccessError } from "../src/lib/resume/access";
+import {
+  createResume,
+  deleteResume,
+  duplicateResume,
+  getResume,
+  getResumeForExport,
+  listResumes,
+  updateResume,
+} from "../src/lib/resumes";
 import { salaryOverlaps } from "../src/lib/filters";
 import { EMPTY_FILTERS } from "../src/lib/types";
 import { hashToken } from "../src/lib/tokens";
@@ -78,6 +89,51 @@ async function main() {
     assert.equal(still.company, "Only A");
     assert.equal(still.stage, "APPLIED");
     assert.equal(still.notes, "private");
+
+    const createdA = await createResume(userA.id, "A resume");
+    const createdB = await createResume(userB.id, "B resume");
+    assert.equal(createdA.ok && createdB.ok, true);
+    if (!createdA.ok || !createdB.ok) throw new Error("resume seed failed");
+
+    assert.equal(await getResume(userB.id, createdA.resume.id), null);
+    assert.equal(await getResumeForExport(userB.id, createdA.resume.id), null);
+    assert.equal((await updateResume(userB.id, createdA.resume.id, { name: "Stolen" })).ok, false);
+    assert.equal(await deleteResume(userB.id, createdA.resume.id), false);
+    assert.equal(await duplicateResume(userB.id, createdA.resume.id), null);
+    assert.deepEqual(
+      (await listResumes(userB.id)).map((resume) => resume.name),
+      ["B resume"],
+    );
+    assert.equal((await getResume(userA.id, createdA.resume.id))?.name, "A resume");
+    assert.equal((await getResumeForExport(userA.id, createdA.resume.id))?.name, "A resume");
+
+    await assert.rejects(
+      () =>
+        updateApplication(userB.id, appB.id, sample("Only B"), {
+          jobDescription: "Design systems and Figma",
+          resumeId: createdA.resume.id,
+        }),
+      (error: unknown) => error instanceof ResumeAccessError,
+    );
+    const unlinked = await prisma.application.findUnique({ where: { id: appB.id } });
+    assert.equal(unlinked?.resumeId, null);
+    assert.equal(unlinked?.jobDescription, null);
+
+    const linked = await updateApplication(userA.id, appA.id, sample("Only A"), {
+      jobDescription: "Product design and Figma",
+      resumeId: createdA.resume.id,
+    });
+    assert.equal(linked?.resumeId, createdA.resume.id);
+
+    const first = await consumeAiCall(userA.id, { limit: 2 });
+    const second = await consumeAiCall(userA.id, { limit: 2 });
+    const third = await consumeAiCall(userA.id, { limit: 2 });
+    assert.equal(first.ok, true);
+    assert.equal(second.ok, true);
+    assert.equal(third.ok, false);
+    const otherUser = await consumeAiCall(userB.id, { limit: 2 });
+    assert.equal(otherUser.ok, true);
+    if (otherUser.ok) assert.equal(otherUser.remaining, 1);
 
     const moved = await updateApplicationStage(userA.id, appA.id, "INTERVIEWING");
     assert.equal(moved?.stage, "INTERVIEWING");

@@ -76,7 +76,25 @@ export const stageSchema = z.object({
   stage: z.enum(STAGES),
 });
 
+export const applicationFormSchema = applicationSchema.and(
+  z.object({
+    jobDescription: z
+      .string()
+      .max(20_000, "Job description is too long")
+      .optional()
+      .default(""),
+    resumeId: z
+      .string()
+      .trim()
+      .max(200)
+      .nullable()
+      .optional()
+      .transform((value) => (value ? value : null)),
+  }),
+);
+
 export type ApplicationInput = z.infer<typeof applicationSchema>;
+export type ApplicationFormInput = z.infer<typeof applicationFormSchema>;
 
 export function zodMessage(error: z.ZodError) {
   return error.issues[0]?.message ?? "Check the form and try again.";
