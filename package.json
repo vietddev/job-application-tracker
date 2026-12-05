@@ -12,7 +12,7 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:reset": "prisma migrate reset --force",
-    "test": "tsx --test src/lib/csv/*.test.ts src/lib/ats/ats.test.ts src/lib/ai/rate-limit.test.ts src/lib/resume/isolation.test.ts",
+    "test": "tsx --test src/lib/csv/*.test.ts src/lib/salary.test.ts src/lib/ats/ats.test.ts src/lib/ai/rate-limit.test.ts src/lib/resume/isolation.test.ts",
     "verify": "tsx scripts/verify-isolation.ts"
   },
   "dependencies": {

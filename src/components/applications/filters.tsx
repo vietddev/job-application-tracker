@@ -1,9 +1,13 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { applicationsHref } from "@/lib/filters";
-import { STAGES, type Filters, type ViewMode } from "@/lib/types";
+import { interpretSalaryFields } from "@/lib/salary";
+import { EMPTY_FILTERS, STAGES, type Filters, type ViewMode } from "@/lib/types";
 import { STAGE_META } from "@/lib/stages";
 import { cn } from "cn";
 
@@ -17,8 +21,24 @@ export function ApplicationFilters({
   filters: Filters;
   view: ViewMode;
 }) {
+  const [salaryErrors, setSalaryErrors] = useState<{ salaryMin?: string; salaryMax?: string }>({});
+
+  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    const data = new FormData(event.currentTarget);
+    const next = interpretSalaryFields(
+      String(data.get("salaryMin") ?? ""),
+      String(data.get("salaryMax") ?? ""),
+    );
+    if (next.errors.salaryMin || next.errors.salaryMax) {
+      event.preventDefault();
+      setSalaryErrors(next.errors);
+      return;
+    }
+    setSalaryErrors({});
+  }
+
   return (
-    <form method="get" action="/applications" className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+    <form method="get" action="/applications" onSubmit={onSubmit} className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
       {view === "table" && <input type="hidden" name="view" value="table" />}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <div className="space-y-1.5 sm:col-span-2">
@@ -44,32 +64,62 @@ export function ApplicationFilters({
           <Label htmlFor="to">Applied to</Label>
           <Input id="to" name="to" type="date" defaultValue={filters.to} />
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-2">
+        <div className="grid grid-cols-1 gap-2 sm:col-span-2 sm:grid-cols-3 lg:col-span-6">
           <div className="space-y-1.5">
             <Label htmlFor="salaryMin">Salary min</Label>
             <Input
               id="salaryMin"
               name="salaryMin"
-              type="number"
-              min={0}
-              step={1000}
-              inputMode="numeric"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
               defaultValue={filters.salaryMin}
-              placeholder="Any"
+              placeholder="45k"
+              aria-invalid={salaryErrors.salaryMin ? true : undefined}
+              aria-describedby={salaryErrors.salaryMin ? "salaryMin-error" : undefined}
+              onChange={() => setSalaryErrors((current) => ({ ...current, salaryMin: undefined }))}
             />
+            {salaryErrors.salaryMin ? (
+              <p id="salaryMin-error" className="text-sm text-destructive" role="alert">
+                {salaryErrors.salaryMin}
+              </p>
+            ) : null}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="salaryMax">Salary max</Label>
             <Input
               id="salaryMax"
               name="salaryMax"
-              type="number"
-              min={0}
-              step={1000}
-              inputMode="numeric"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
               defaultValue={filters.salaryMax}
               placeholder="Any"
+              aria-invalid={salaryErrors.salaryMax ? true : undefined}
+              aria-describedby={salaryErrors.salaryMax ? "salaryMax-error" : undefined}
+              onChange={() => setSalaryErrors((current) => ({ ...current, salaryMax: undefined }))}
             />
+            {salaryErrors.salaryMax ? (
+              <p id="salaryMax-error" className="text-sm text-destructive" role="alert">
+                {salaryErrors.salaryMax}
+              </p>
+            ) : null}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="salaryPeriod">Period</Label>
+            <select
+              id="salaryPeriod"
+              name="salaryPeriod"
+              defaultValue={filters.salaryPeriod}
+              className={selectClass}
+            >
+              <option value="">Any</option>
+              <option value="HOUR">Hour</option>
+              <option value="MONTH">Month</option>
+              <option value="YEAR">Year</option>
+            </select>
           </div>
         </div>
       </div>
@@ -78,16 +128,14 @@ export function ApplicationFilters({
           Apply filters
         </Button>
         <Link
-          href={applicationsHref(
-            { q: "", stage: "", from: "", to: "", salaryMin: "", salaryMax: "" },
-            view,
-          )}
+          href={applicationsHref(EMPTY_FILTERS, view)}
           className={buttonVariants({ variant: "outline", size: "sm" })}
         >
           Clear
         </Link>
         <p className="text-xs text-muted-foreground">
-          Salary keeps ranges that overlap. Roles with no salary stay hidden while a salary filter is set.
+          Salary keeps ranges that overlap. Roles with no salary stay hidden while a salary filter is set. Any
+          compares yearly amounts (hour × 1,720, month × 12).
         </p>
       </div>
       <div className="mt-4 inline-flex rounded-lg bg-muted p-1">

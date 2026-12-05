@@ -1,3 +1,4 @@
+import { periodSuffix, roundMoney, type SalaryPeriod } from "@/lib/salary";
 import { STAGE_META } from "@/lib/stages";
 import type { Stage } from "@/lib/types";
 
@@ -22,6 +23,7 @@ export type CsvApplication = {
   dateApplied: string;
   salaryMin: number | null;
   salaryMax: number | null;
+  salaryPeriod: SalaryPeriod;
   notes: string;
   stage: Stage;
   matchScore?: number | null;
@@ -32,11 +34,22 @@ export type CsvApplication = {
 const FORMULA_PREFIX = /^[=+\-@]/;
 const MUST_QUOTE = /[",\r\n]/;
 
-/** Salary text `parseSalaryRange` reads back into the same min and max. */
-export function formatExportSalary(min: number | null, max: number | null) {
-  if (min != null && max != null) return `${min} - ${max}`;
-  if (min != null) return String(min);
-  if (max != null) return `up to ${max}`;
+function formatExportAmount(value: number) {
+  const rounded = roundMoney(value);
+  if (Number.isInteger(rounded)) return String(rounded);
+  return rounded.toFixed(2).replace(/0$/, "");
+}
+
+/** Salary text `parseSalaryRange` reads back into the same min, max, and period. */
+export function formatExportSalary(
+  min: number | null,
+  max: number | null,
+  period: SalaryPeriod = "YEAR",
+) {
+  const suffix = periodSuffix(period);
+  if (min != null && max != null) return `${formatExportAmount(min)}-${formatExportAmount(max)}${suffix}`;
+  if (min != null) return `${formatExportAmount(min)}${suffix}`;
+  if (max != null) return `up to ${formatExportAmount(max)}${suffix}`;
   return "";
 }
 
@@ -59,7 +72,7 @@ export function applicationToCsvRow(application: CsvApplication) {
     application.role,
     application.jobUrl ?? "",
     application.dateApplied,
-    formatExportSalary(application.salaryMin, application.salaryMax),
+    formatExportSalary(application.salaryMin, application.salaryMax, application.salaryPeriod),
     STAGE_META[application.stage].label,
     application.notes,
     application.matchScore == null ? "" : String(application.matchScore),

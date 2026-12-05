@@ -219,7 +219,9 @@ function CardBody({
         )}
       </div>
       <p className="mt-3 text-xs text-muted-foreground">{formatDate(application.dateApplied)}</p>
-      <p className="mt-1 text-xs font-medium">{formatSalary(application.salaryMin, application.salaryMax)}</p>
+      <p className="mt-1 text-xs font-medium">
+        {formatSalary(application.salaryMin, application.salaryMax, application.salaryPeriod)}
+      </p>
     </article>
   );
 }

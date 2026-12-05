@@ -1,3 +1,5 @@
+import { periodSuffix, roundMoney, type SalaryPeriod } from "@/lib/salary";
+
 export function formatDate(isoDate: string) {
   const [year, month, day] = isoDate.split("-").map(Number);
   if (!year || !month || !day) return isoDate;
@@ -9,16 +11,29 @@ export function formatDate(isoDate: string) {
   });
 }
 
-const money = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 0,
-});
+function formatEuro(value: number) {
+  const rounded = roundMoney(value);
+  const cents = Math.round(Math.abs(rounded) * 100) % 100;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "EUR",
+    minimumFractionDigits: cents === 0 ? 0 : 2,
+    maximumFractionDigits: cents === 0 ? 0 : 2,
+  }).format(rounded);
+}
 
-export function formatSalary(min: number | null, max: number | null) {
-  if (min != null && max != null) return `${money.format(min)}–${money.format(max)}`;
-  if (min != null) return `${money.format(min)}+`;
-  if (max != null) return `Up to ${money.format(max)}`;
+/** `€12.59/h`, `€3,200/mo`, `€45,000/yr`. A range keeps one period suffix. */
+export function formatSalary(
+  min: number | null,
+  max: number | null,
+  period: SalaryPeriod = "YEAR",
+) {
+  const suffix = periodSuffix(period);
+  if (min != null && max != null && min !== max) {
+    return `${formatEuro(min)}–${formatEuro(max)}${suffix}`;
+  }
+  if (min != null) return `${formatEuro(min)}${suffix}`;
+  if (max != null) return `Up to ${formatEuro(max)}${suffix}`;
   return "—";
 }
 

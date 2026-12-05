@@ -1,4 +1,5 @@
 import type { MatchDetails } from "@/lib/ats/score";
+import type { SalaryPeriod } from "@/lib/salary";
 
 export const STAGES = [
   "WISHLIST",
@@ -24,6 +25,7 @@ export type ApplicationDTO = {
   dateApplied: string;
   salaryMin: number | null;
   salaryMax: number | null;
+  salaryPeriod: SalaryPeriod;
   notes: string;
   stage: Stage;
   jobDescription: string | null;
@@ -42,6 +44,7 @@ export type Filters = {
   to: string;
   salaryMin: string;
   salaryMax: string;
+  salaryPeriod: SalaryPeriod | "";
 };
 
 export type ViewMode = "board" | "table";
@@ -53,4 +56,5 @@ export const EMPTY_FILTERS: Filters = {
   to: "",
   salaryMin: "",
   salaryMax: "",
+  salaryPeriod: "",
 };

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SALARY_PERIODS, coerceMoney } from "@/lib/salary";
 import { STAGES } from "@/lib/types";
 
 export const signupSchema = z
@@ -43,12 +44,14 @@ const httpUrl = z
   )
   .transform((value) => (value === "" ? null : value));
 
-const money = z
-  .number()
-  .int("Salary must be a whole number")
-  .nonnegative("Salary can't be negative")
-  .max(10_000_000, "Salary is outside the supported range")
-  .nullable();
+const money = z.unknown().transform((value, ctx): number | null => {
+  const parsed = coerceMoney(value);
+  if (!parsed.ok) {
+    ctx.addIssue({ code: "custom", message: parsed.message });
+    return z.NEVER;
+  }
+  return parsed.value;
+});
 
 export const applicationSchema = z
   .object({
@@ -61,6 +64,7 @@ export const applicationSchema = z
       .refine((value) => parseISODate(value) !== null, "Enter a real calendar date"),
     salaryMin: money,
     salaryMax: money,
+    salaryPeriod: z.enum(SALARY_PERIODS).default("YEAR"),
     notes: z.string().max(5000, "Notes are too long").optional().default(""),
     stage: z.enum(STAGES),
   })
