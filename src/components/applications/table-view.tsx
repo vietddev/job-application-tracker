@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/table";
 import { MatchBadge } from "@/components/applications/match-badge";
 import { formatDate, formatSalary } from "@/lib/format";
+import { salarySortValue } from "@/lib/salary";
 import { STAGE_META } from "@/lib/stages";
 import { STAGES, type ApplicationDTO } from "@/lib/types";
 import { cn } from "cn";
@@ -98,7 +99,9 @@ export function TableView({
                 )}
               </TableCell>
               <TableCell>{formatDate(application.dateApplied)}</TableCell>
-              <TableCell>{formatSalary(application.salaryMin, application.salaryMax)}</TableCell>
+              <TableCell>
+                {formatSalary(application.salaryMin, application.salaryMax, application.salaryPeriod)}
+              </TableCell>
               <TableCell className="hidden max-w-xs truncate lg:table-cell">
                 {application.notes || <span className="text-muted-foreground">—</span>}
               </TableCell>
@@ -163,5 +166,8 @@ function compare(a: ApplicationDTO, b: ApplicationDTO, key: SortKey) {
   if (key === "dateApplied") return a.dateApplied.localeCompare(b.dateApplied);
   if (key === "stage") return STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage);
   if (key === "match") return (a.matchScore ?? -1) - (b.matchScore ?? -1);
-  return (a.salaryMin ?? a.salaryMax ?? -1) - (b.salaryMin ?? b.salaryMax ?? -1);
+  return (
+    salarySortValue(a.salaryMin, a.salaryMax, a.salaryPeriod) -
+    salarySortValue(b.salaryMin, b.salaryMax, b.salaryPeriod)
+  );
 }

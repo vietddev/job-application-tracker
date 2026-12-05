@@ -22,7 +22,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { todayInputValue } from "@/lib/format";
+import { formatSalary, todayInputValue } from "@/lib/format";
+import {
+  SALARY_ORDER_MESSAGE,
+  formatMoneyInput,
+  interpretSalaryFields,
+  type SalaryPeriod,
+} from "@/lib/salary";
 import { applyBulletText } from "@/lib/resume/content";
 import { STAGE_META } from "@/lib/stages";
 import { STAGES, type ApplicationDTO, type Stage } from "@/lib/types";
@@ -36,6 +42,7 @@ type Draft = {
   dateApplied: string;
   salaryMin: string;
   salaryMax: string;
+  salaryPeriod: SalaryPeriod;
   notes: string;
   stage: Stage;
   jobDescription: string;
@@ -43,6 +50,12 @@ type Draft = {
 };
 
 const stageItems = Object.fromEntries(STAGES.map((stage) => [stage, STAGE_META[stage].label]));
+const periodItems: Record<SalaryPeriod, string> = {
+  YEAR: "Year",
+  MONTH: "Month",
+  HOUR: "Hour",
+};
+const periodOrder: SalaryPeriod[] = ["YEAR", "MONTH", "HOUR"];
 
 function fromApplication(application: ApplicationDTO | null): Draft {
   if (!application) {
@@ -53,6 +66,7 @@ function fromApplication(application: ApplicationDTO | null): Draft {
       dateApplied: todayInputValue(),
       salaryMin: "",
       salaryMax: "",
+      salaryPeriod: "YEAR",
       notes: "",
       stage: "WISHLIST",
       jobDescription: "",
@@ -64,8 +78,9 @@ function fromApplication(application: ApplicationDTO | null): Draft {
     role: application.role,
     jobUrl: application.jobUrl ?? "",
     dateApplied: application.dateApplied,
-    salaryMin: application.salaryMin?.toString() ?? "",
-    salaryMax: application.salaryMax?.toString() ?? "",
+    salaryMin: application.salaryMin == null ? "" : formatMoneyInput(application.salaryMin),
+    salaryMax: application.salaryMax == null ? "" : formatMoneyInput(application.salaryMax),
+    salaryPeriod: application.salaryPeriod,
     notes: application.notes,
     stage: application.stage,
     jobDescription: application.jobDescription ?? "",
@@ -130,6 +145,18 @@ function ApplicationForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [matching, setMatching] = useState(false);
+  const [attempted, setAttempted] = useState(false);
+  const [touched, setTouched] = useState({ salaryMin: false, salaryMax: false });
+  const salary = interpretSalaryFields(draft.salaryMin, draft.salaryMax);
+  const showMinError = attempted || touched.salaryMin;
+  const showMaxError =
+    attempted || touched.salaryMax || (touched.salaryMin && salary.errors.salaryMax === SALARY_ORDER_MESSAGE);
+  const minError = showMinError ? salary.errors.salaryMin : undefined;
+  const maxError = showMaxError ? salary.errors.salaryMax : undefined;
+  const salaryPreview =
+    !salary.errors.salaryMin && !salary.errors.salaryMax && (salary.min != null || salary.max != null)
+      ? formatSalary(salary.min, salary.max, draft.salaryPeriod)
+      : null;
   const resumeItems = {
     none: "No resume",
     ...Object.fromEntries(resumes.map((resume) => [resume.id, resume.name])),
@@ -145,8 +172,9 @@ function ApplicationForm({
       role: draft.role,
       jobUrl: draft.jobUrl,
       dateApplied: draft.dateApplied,
-      salaryMin: draft.salaryMin === "" ? null : Number(draft.salaryMin),
-      salaryMax: draft.salaryMax === "" ? null : Number(draft.salaryMax),
+      salaryMin: draft.salaryMin.trim() === "" ? null : draft.salaryMin.trim(),
+      salaryMax: draft.salaryMax.trim() === "" ? null : draft.salaryMax.trim(),
+      salaryPeriod: draft.salaryPeriod,
       notes: draft.notes,
       stage: draft.stage,
       jobDescription: draft.jobDescription,
@@ -154,7 +182,14 @@ function ApplicationForm({
     };
   }
 
+  function salaryInvalid() {
+    setAttempted(true);
+    const current = interpretSalaryFields(draft.salaryMin, draft.salaryMax);
+    return Boolean(current.errors.salaryMin || current.errors.salaryMax);
+  }
+
   async function persist() {
+    if (salaryInvalid()) return null;
     const response = await fetch(application ? `/api/applications/${application.id}` : "/api/applications", {
       method: application ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
@@ -175,8 +210,9 @@ function ApplicationForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    setPending(true);
     setError(null);
+    if (salaryInvalid()) return;
+    setPending(true);
     const saved = await persist();
     setPending(false);
     if (!saved) return;
@@ -271,7 +307,7 @@ function ApplicationForm({
             onChange={(event) => update("jobUrl", event.target.value)}
           />
         </Field>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Date applied" htmlFor="dateApplied">
             <Input
               id="dateApplied"
@@ -281,27 +317,62 @@ function ApplicationForm({
               required
             />
           </Field>
-          <Field label="Salary min" htmlFor="dialog-salary-min">
+          <Field label="Salary min" htmlFor="dialog-salary-min" error={minError}>
             <Input
               id="dialog-salary-min"
-              type="number"
-              min={0}
-              step={1000}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="12.59"
+              aria-invalid={minError ? true : undefined}
+              aria-describedby={minError ? "dialog-salary-min-error" : undefined}
               value={draft.salaryMin}
               onChange={(event) => update("salaryMin", event.target.value)}
+              onBlur={() => setTouched((current) => ({ ...current, salaryMin: true }))}
             />
           </Field>
-          <Field label="Salary max" htmlFor="dialog-salary-max">
+          <Field label="Salary max" htmlFor="dialog-salary-max" error={maxError}>
             <Input
               id="dialog-salary-max"
-              type="number"
-              min={0}
-              step={1000}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="15"
+              aria-invalid={maxError ? true : undefined}
+              aria-describedby={maxError ? "dialog-salary-max-error" : undefined}
               value={draft.salaryMax}
               onChange={(event) => update("salaryMax", event.target.value)}
+              onBlur={() => setTouched((current) => ({ ...current, salaryMax: true }))}
             />
           </Field>
+          <Field label="Pay period" htmlFor="dialog-salary-period">
+            <Select
+              items={periodItems}
+              value={draft.salaryPeriod}
+              onValueChange={(value) => {
+                if (value) update("salaryPeriod", value as SalaryPeriod);
+              }}
+            >
+              <SelectTrigger id="dialog-salary-period" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {periodOrder.map((period) => (
+                  <SelectItem key={period} value={period}>
+                    {periodItems[period]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
         </div>
+        {salaryPreview ? (
+          <p className="text-sm text-muted-foreground">
+            Shows as <span className="font-medium text-foreground">{salaryPreview}</span>
+          </p>
+        ) : null}
         <Field label="Stage" htmlFor="dialog-stage">
           <Select
             items={stageItems}
@@ -413,16 +484,23 @@ function ApplicationForm({
 function Field({
   label,
   htmlFor,
+  error,
   children,
 }: {
   label: string;
   htmlFor: string;
+  error?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
+      {error ? (
+        <p id={`${htmlFor}-error`} className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

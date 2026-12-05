@@ -167,14 +167,14 @@ function PreviewRow({
           error={messageFor(row.issues, "salary")}
           hint={
             salary.ok && row.salary.trim() && !messageFor(row.issues, "salary")
-              ? formatSalary(salary.min, salary.max)
+              ? formatSalary(salary.min, salary.max, salary.period)
               : null
           }
         >
           <Input
             id={`salary-${index}`}
             value={row.salary}
-            placeholder="80000-120000"
+            placeholder="12.59/h or 80k-100k"
             aria-invalid={Boolean(messageFor(row.issues, "salary"))}
             onChange={(event) => onEdit(index, { salary: event.target.value })}
           />

@@ -17,6 +17,12 @@ enum Stage {
   REJECTED
 }
 
+enum SalaryPeriod {
+  HOUR
+  MONTH
+  YEAR
+}
+
 model User {
   id            String         @id @default(cuid())
   email         String         @unique
@@ -50,8 +56,9 @@ model Application {
   role           String
   jobUrl         String?
   dateApplied    DateTime  @db.Date
-  salaryMin      Int?
-  salaryMax      Int?
+  salaryMin      Decimal?     @db.Decimal(12, 2)
+  salaryMax      Decimal?     @db.Decimal(12, 2)
+  salaryPeriod   SalaryPeriod @default(YEAR)
   notes          String    @default("")
   stage          Stage     @default(WISHLIST)
   jobDescription String?   @db.Text

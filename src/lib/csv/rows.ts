@@ -269,6 +269,7 @@ export function toApplicationInput(
     dateApplied: date.iso ?? today,
     salaryMin: salary.min,
     salaryMax: salary.max,
+    salaryPeriod: salary.period,
     notes: row.notes,
     stage,
   });

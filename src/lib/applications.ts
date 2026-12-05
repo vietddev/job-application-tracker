@@ -3,6 +3,7 @@ import { parseMatchDetails } from "@/lib/ats/score";
 import { salaryOverlaps } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
 import { ResumeAccessError, authorizeResumeLink } from "@/lib/resume/access";
+import { decimalToNumber, moneyToDecimalString, type SalaryPeriod } from "@/lib/salary";
 import type { ApplicationDTO, Filters, Stage } from "@/lib/types";
 import { parseISODate, type ApplicationInput } from "@/lib/validators";
 
@@ -12,8 +13,9 @@ type ApplicationRow = {
   role: string;
   jobUrl: string | null;
   dateApplied: Date;
-  salaryMin: number | null;
-  salaryMax: number | null;
+  salaryMin: { toString(): string } | number | null;
+  salaryMax: { toString(): string } | number | null;
+  salaryPeriod: SalaryPeriod;
   notes: string;
   stage: Stage;
   jobDescription: string | null;
@@ -32,8 +34,9 @@ export function toApplicationDTO(row: ApplicationRow): ApplicationDTO {
     role: row.role,
     jobUrl: row.jobUrl,
     dateApplied: row.dateApplied.toISOString().slice(0, 10),
-    salaryMin: row.salaryMin,
-    salaryMax: row.salaryMax,
+    salaryMin: decimalToNumber(row.salaryMin),
+    salaryMax: decimalToNumber(row.salaryMax),
+    salaryPeriod: row.salaryPeriod,
     notes: row.notes,
     stage: row.stage,
     jobDescription: row.jobDescription,
@@ -69,7 +72,18 @@ async function resolveResumeLink(userId: string, resumeId: string | null) {
 function filterNumbers(filters: Filters) {
   const salaryMin = filters.salaryMin === "" ? null : Number(filters.salaryMin);
   const salaryMax = filters.salaryMax === "" ? null : Number(filters.salaryMax);
-  return { salaryMin, salaryMax };
+  return {
+    salaryMin: salaryMin != null && Number.isFinite(salaryMin) ? salaryMin : null,
+    salaryMax: salaryMax != null && Number.isFinite(salaryMax) ? salaryMax : null,
+  };
+}
+
+function salaryData(input: ApplicationInput) {
+  return {
+    salaryMin: moneyToDecimalString(input.salaryMin),
+    salaryMax: moneyToDecimalString(input.salaryMax),
+    salaryPeriod: input.salaryPeriod,
+  };
 }
 
 export async function listApplicationIdentities(userId: string) {
@@ -112,8 +126,17 @@ export async function listApplications(userId: string, filters: Filters) {
 
   const { salaryMin, salaryMax } = filterNumbers(filters);
   return rows
-    .filter((row) => salaryOverlaps(row.salaryMin, row.salaryMax, salaryMin, salaryMax))
-    .map(toDTO);
+    .map(toDTO)
+    .filter((row) =>
+      salaryOverlaps(
+        row.salaryMin,
+        row.salaryMax,
+        salaryMin,
+        salaryMax,
+        row.salaryPeriod,
+        filters.salaryPeriod,
+      ),
+    );
 }
 
 export async function createApplication(
@@ -132,8 +155,7 @@ export async function createApplication(
       role: input.role,
       jobUrl: input.jobUrl,
       dateApplied,
-      salaryMin: input.salaryMin,
-      salaryMax: input.salaryMax,
+      ...salaryData(input),
       notes: input.notes,
       stage: input.stage,
       jobDescription: extras?.jobDescription.trim() ? extras.jobDescription.trim() : null,
@@ -161,8 +183,7 @@ export async function updateApplication(
     role: input.role,
     jobUrl: input.jobUrl,
     dateApplied,
-    salaryMin: input.salaryMin,
-    salaryMax: input.salaryMax,
+    ...salaryData(input),
     notes: input.notes,
     stage: input.stage,
   };

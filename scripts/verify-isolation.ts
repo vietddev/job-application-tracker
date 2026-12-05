@@ -34,6 +34,7 @@ function sample(company: string) {
     dateApplied: "2026-03-15",
     salaryMin: 100000,
     salaryMax: 140000,
+    salaryPeriod: "YEAR" as const,
     notes: "private",
     stage: "APPLIED" as const,
   };
@@ -72,6 +73,30 @@ async function main() {
     const listB = await listApplications(userB.id, EMPTY_FILTERS);
     assert.deepEqual(listA.map((item) => item.company), ["Only A"]);
     assert.deepEqual(listB.map((item) => item.company), ["Only B"]);
+
+    const hourly = await createApplication(userA.id, {
+      ...sample("Hourly"),
+      salaryMin: 12.59,
+      salaryMax: 15,
+      salaryPeriod: "HOUR",
+    });
+    assert.equal(hourly.salaryMin, 12.59);
+    assert.equal(hourly.salaryMax, 15);
+    assert.equal(hourly.salaryPeriod, "HOUR");
+    const hourlyBand = await listApplications(userA.id, {
+      ...EMPTY_FILTERS,
+      salaryMin: "12",
+      salaryMax: "16",
+      salaryPeriod: "HOUR",
+    });
+    assert.ok(hourlyBand.some((item) => item.id === hourly.id));
+    assert.equal(hourlyBand.some((item) => item.id === appA.id), false);
+    const yearlyBand = await listApplications(userA.id, {
+      ...EMPTY_FILTERS,
+      salaryMin: "20000",
+      salaryMax: "26000",
+    });
+    assert.ok(yearlyBand.some((item) => item.id === hourly.id));
 
     const stolen = await updateApplicationStage(userB.id, appA.id, "OFFER");
     assert.equal(stolen, null);

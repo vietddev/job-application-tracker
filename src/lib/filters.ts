@@ -1,3 +1,4 @@
+import { formatMoneyInput, parseMoneyInput, toYearly, type SalaryPeriod } from "@/lib/salary";
 import {
   EMPTY_FILTERS,
   STAGES,
@@ -16,17 +17,30 @@ export function salaryBounds(
   return [0, max as number];
 }
 
-/** True when an application's salary range overlaps the filter, or when no salary filter is set. */
+/**
+ * True when an application's salary range overlaps the filter, or when no salary filter is set.
+ * Amounts are normalised to yearly first (hour × 1,720, month × 12). An empty filter period
+ * treats the typed amounts as already yearly.
+ */
 export function salaryOverlaps(
   appMin: number | null,
   appMax: number | null,
   filterMin: number | null,
   filterMax: number | null,
+  appPeriod: SalaryPeriod = "YEAR",
+  filterPeriod: SalaryPeriod | "" = "",
 ) {
   if (filterMin == null && filterMax == null) return true;
-  const app = salaryBounds(appMin, appMax);
+  const filterAs: SalaryPeriod = filterPeriod === "" ? "YEAR" : filterPeriod;
+  const app = salaryBounds(
+    appMin == null ? null : toYearly(appMin, appPeriod),
+    appMax == null ? null : toYearly(appMax, appPeriod),
+  );
   if (!app) return false;
-  const filter = salaryBounds(filterMin ?? 0, filterMax ?? Number.MAX_SAFE_INTEGER);
+  const filter = salaryBounds(
+    filterMin == null ? 0 : toYearly(filterMin, filterAs),
+    filterMax == null ? Number.MAX_SAFE_INTEGER : toYearly(filterMax, filterAs),
+  );
   if (!filter) return true;
   return app[1] >= filter[0] && app[0] <= filter[1];
 }
@@ -40,12 +54,16 @@ function one(
   return value ?? "";
 }
 
-function optionalMoney(value: string) {
-  if (!value.trim()) return null;
-  if (!/^\d+$/.test(value.trim())) return null;
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed)) return null;
-  return parsed;
+function canonicalMoney(value: string) {
+  const parsed = parseMoneyInput(value);
+  if (!parsed.ok || parsed.value == null) return "";
+  return formatMoneyInput(parsed.value);
+}
+
+function salaryPeriodParam(value: string): SalaryPeriod | "" {
+  const upper = value.trim().toUpperCase();
+  if (upper === "HOUR" || upper === "MONTH" || upper === "YEAR") return upper;
+  return "";
 }
 
 export function parseFilters(
@@ -60,8 +78,9 @@ export function parseFilters(
     stage,
     from: /^\d{4}-\d{2}-\d{2}$/.test(one(sp, "from")) ? one(sp, "from") : "",
     to: /^\d{4}-\d{2}-\d{2}$/.test(one(sp, "to")) ? one(sp, "to") : "",
-    salaryMin: optionalMoney(one(sp, "salaryMin"))?.toString() ?? "",
-    salaryMax: optionalMoney(one(sp, "salaryMax"))?.toString() ?? "",
+    salaryMin: canonicalMoney(one(sp, "salaryMin")),
+    salaryMax: canonicalMoney(one(sp, "salaryMax")),
+    salaryPeriod: salaryPeriodParam(one(sp, "salaryPeriod")),
   };
 }
 
@@ -90,6 +109,7 @@ function filterSearchParams(filters: Filters) {
   if (filters.to) params.set("to", filters.to);
   if (filters.salaryMin) params.set("salaryMin", filters.salaryMin);
   if (filters.salaryMax) params.set("salaryMax", filters.salaryMax);
+  if (filters.salaryPeriod) params.set("salaryPeriod", filters.salaryPeriod);
   return params;
 }
 
@@ -113,6 +133,7 @@ export function filtersAreEmpty(filters: Filters) {
     filters.from === EMPTY_FILTERS.from &&
     filters.to === EMPTY_FILTERS.to &&
     filters.salaryMin === EMPTY_FILTERS.salaryMin &&
-    filters.salaryMax === EMPTY_FILTERS.salaryMax
+    filters.salaryMax === EMPTY_FILTERS.salaryMax &&
+    filters.salaryPeriod === EMPTY_FILTERS.salaryPeriod
   );
 }

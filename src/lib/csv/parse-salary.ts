@@ -1,72 +1,63 @@
+import { parseMoneyToken, type SalaryPeriod } from "@/lib/salary";
+
 export type SalaryParse =
-  | { ok: true; min: number | null; max: number | null }
+  | { ok: true; min: number | null; max: number | null; period: SalaryPeriod }
   | { ok: false };
 
-const MAX_SALARY = 10_000_000;
+const PERIOD_TOKEN =
+  /(?:per\s+hour|per\s+month|per\s+year|\/\s*hour|\/\s*month|\/\s*year|\/\s*kk|\/\s*mo|\/\s*yr|\/\s*h|\/\s*v)\b/gi;
 
-function parseMoneyToken(raw: string) {
-  let token = raw.trim().toLowerCase();
-  if (!token) return null;
-  token = token.replace(/[$€£¥]/g, "").replace(/[\s\u00a0]/g, "");
-  if (!token) return null;
-
-  let multiplier = 1;
-  if (token.endsWith("k")) {
-    multiplier = 1000;
-    token = token.slice(0, -1);
-  }
-  if (!token) return null;
-
-  if (/^\d{1,3}(\.\d{3})+$/.test(token)) {
-    token = token.replace(/\./g, "");
-  } else if (/^\d{1,3}(,\d{3})+$/.test(token)) {
-    token = token.replace(/,/g, "");
-  } else if (/^\d+\.00$/.test(token) || /^\d+,00$/.test(token)) {
-    token = token.replace(/[.,]00$/, "");
-  } else if (multiplier === 1000 && /^\d+([.,]\d)?$/.test(token)) {
-    token = token.replace(",", ".");
-  } else if (/[.,]/.test(token)) {
-    return null;
-  }
-
-  if (!/^\d+(\.\d+)?$/.test(token)) return null;
-  const value = Number(token) * multiplier;
-  if (!Number.isFinite(value)) return null;
-  const rounded = Math.round(value);
-  if (Math.abs(value - rounded) > 1e-6) return null;
-  if (rounded > MAX_SALARY) return null;
-  return rounded;
+function classifyPeriod(match: string): SalaryPeriod {
+  const token = match.toLowerCase().replace(/\s+/g, "");
+  if (token === "/h" || token === "/hour" || token === "perhour") return "HOUR";
+  if (token === "/kk" || token === "/mo" || token === "/month" || token === "permonth") return "MONTH";
+  return "YEAR";
 }
 
-/** Parse a salary cell. An empty cell is a valid "no salary". */
+function extractPeriod(value: string): { text: string; period: SalaryPeriod } | null {
+  const found = new Set<SalaryPeriod>();
+  const text = value.replace(PERIOD_TOKEN, (match) => {
+    found.add(classifyPeriod(match));
+    return " ";
+  });
+  if (found.size > 1) return null;
+  return { text: text.replace(/\s+/g, " ").trim(), period: found.values().next().value ?? "YEAR" };
+}
+
+/** Parse a salary cell. An empty cell is a valid "no salary" and defaults to yearly. */
 export function parseSalaryRange(value: string): SalaryParse {
   const trimmed = value.trim();
-  if (!trimmed) return { ok: true, min: null, max: null };
+  if (!trimmed) return { ok: true, min: null, max: null, period: "YEAR" };
 
-  const upTo = /^(?:up to|under|at most|max(?:imum)?)\s+(.+)$/i.exec(trimmed);
+  const extracted = extractPeriod(trimmed);
+  if (!extracted) return { ok: false };
+  const { text, period } = extracted;
+  if (!text) return { ok: false };
+
+  const upTo = /^(?:up to|under|at most|max(?:imum)?)\s+(.+)$/i.exec(text);
   if (upTo) {
     const max = parseMoneyToken(upTo[1]);
-    if (max == null) return { ok: false };
-    return { ok: true, min: null, max };
+    if (!max.ok) return { ok: false };
+    return { ok: true, min: null, max: max.value, period };
   }
 
-  const atLeast = /^(?:from|over|at least|min(?:imum)?)\s+(.+)$/i.exec(trimmed);
+  const atLeast = /^(?:from|over|at least|min(?:imum)?)\s+(.+)$/i.exec(text);
   if (atLeast) {
     const min = parseMoneyToken(atLeast[1]);
-    if (min == null) return { ok: false };
-    return { ok: true, min, max: null };
+    if (!min.ok) return { ok: false };
+    return { ok: true, min: min.value, max: null, period };
   }
 
-  const parts = trimmed.split(/\s*(?:–|—|−|\bto\b)\s*|\s*-\s*/i);
+  const parts = text.split(/\s*(?:–|—|−|\bto\b)\s*|\s*-\s*/i);
   if (parts.length > 2) return { ok: false };
   if (parts.length === 2) {
     const min = parseMoneyToken(parts[0]);
     const max = parseMoneyToken(parts[1]);
-    if (min == null || max == null) return { ok: false };
-    return { ok: true, min, max };
+    if (!min.ok || !max.ok) return { ok: false };
+    return { ok: true, min: min.value, max: max.value, period };
   }
 
   const only = parseMoneyToken(parts[0]);
-  if (only == null) return { ok: false };
-  return { ok: true, min: only, max: null };
+  if (!only.ok) return { ok: false };
+  return { ok: true, min: only.value, max: null, period };
 }

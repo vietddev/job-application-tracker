@@ -17,6 +17,7 @@ function record(overrides: Partial<CsvApplication> & Pick<CsvApplication, "compa
     dateApplied: "2024-03-05",
     salaryMin: null,
     salaryMax: null,
+    salaryPeriod: "YEAR",
     notes: "",
     createdAt: "2024-03-05T10:00:00.000Z",
     updatedAt: "2024-03-06T11:30:00.000Z",
@@ -55,7 +56,7 @@ describe("serializeApplicationsCsv", () => {
       "C++ Engineer",
       "https://jobs.example.com/acme",
       "2024-03-05",
-      "80000 - 120000",
+      "80000-120000/yr",
       "Applied",
       'He said "hello"\nSecond line, still notes',
     ]);
@@ -201,6 +202,7 @@ describe("serializeApplicationsCsv", () => {
       assert.equal(saved.value.dateApplied, source.dateApplied);
       assert.equal(saved.value.salaryMin, source.salaryMin);
       assert.equal(saved.value.salaryMax, source.salaryMax);
+      assert.equal(saved.value.salaryPeriod, source.salaryPeriod);
       assert.equal(saved.value.notes, source.notes);
       assert.equal(saved.value.stage, source.stage);
     });
@@ -216,6 +218,7 @@ describe("exportApplicationsHref", () => {
       to: "2024-12-31",
       salaryMin: "80000",
       salaryMax: "120000",
+      salaryPeriod: "",
     };
     const href = exportApplicationsHref(filters);
     const url = new URL(href, "http://localhost");
@@ -230,6 +233,7 @@ describe("exportApplicationsHref", () => {
         to: "",
         salaryMin: "",
         salaryMax: "",
+        salaryPeriod: "",
       }),
       "/api/applications/export",
     );

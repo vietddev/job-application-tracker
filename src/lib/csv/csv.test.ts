@@ -206,12 +206,12 @@ describe("parseCsv", () => {
 
 describe("parseSalaryRange", () => {
   it("reads ranges, thousands separators, and a single amount", () => {
-    assert.deepEqual(parseSalaryRange("$80,000 - $120,000"), { ok: true, min: 80000, max: 120000 });
-    assert.deepEqual(parseSalaryRange("80k-100k"), { ok: true, min: 80000, max: 100000 });
-    assert.deepEqual(parseSalaryRange("€90.000 – €110.000"), { ok: true, min: 90000, max: 110000 });
-    assert.deepEqual(parseSalaryRange("90000"), { ok: true, min: 90000, max: null });
-    assert.deepEqual(parseSalaryRange("up to 150000"), { ok: true, min: null, max: 150000 });
-    assert.deepEqual(parseSalaryRange(""), { ok: true, min: null, max: null });
+    assert.deepEqual(parseSalaryRange("$80,000 - $120,000"), { ok: true, min: 80000, max: 120000, period: "YEAR" });
+    assert.deepEqual(parseSalaryRange("80k-100k"), { ok: true, min: 80000, max: 100000, period: "YEAR" });
+    assert.deepEqual(parseSalaryRange("€90.000 – €110.000"), { ok: true, min: 90000, max: 110000, period: "YEAR" });
+    assert.deepEqual(parseSalaryRange("90000"), { ok: true, min: 90000, max: null, period: "YEAR" });
+    assert.deepEqual(parseSalaryRange("up to 150000"), { ok: true, min: null, max: 150000, period: "YEAR" });
+    assert.deepEqual(parseSalaryRange(""), { ok: true, min: null, max: null, period: "YEAR" });
     assert.deepEqual(parseSalaryRange("a lot"), { ok: false });
   });
 });

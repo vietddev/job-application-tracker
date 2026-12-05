@@ -4,6 +4,7 @@ import { z } from "zod";
 import { MAX_IMPORT_ROWS } from "@/lib/csv/parse-csv";
 import { toApplicationInput } from "@/lib/csv/rows";
 import { prisma } from "@/lib/prisma";
+import { moneyToDecimalString } from "@/lib/salary";
 import { parseISODate, type ApplicationInput } from "@/lib/validators";
 
 const importRowSchema = z.object({
@@ -91,8 +92,9 @@ export async function importApplications(userId: string, rows: ImportRow[]) {
             role: item.value.role,
             jobUrl: item.value.jobUrl,
             dateApplied,
-            salaryMin: item.value.salaryMin,
-            salaryMax: item.value.salaryMax,
+            salaryMin: moneyToDecimalString(item.value.salaryMin),
+            salaryMax: moneyToDecimalString(item.value.salaryMax),
+            salaryPeriod: item.value.salaryPeriod,
             notes: item.value.notes,
             stage: item.value.stage,
           };
