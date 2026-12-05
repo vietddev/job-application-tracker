@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { JdScorePanel } from "@/components/cv/jd-score-panel";
+import { JdScorePanel, type SavedJobCheck } from "@/components/cv/jd-score-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -22,7 +22,7 @@ import { cn } from "cn";
 
 const ACCEPT = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-export function CvManager({ cvs }: { cvs: CvSummary[] }) {
+export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobCheck[] }) {
   const router = useRouter();
   const [uploading, setUploading] = useState(false);
   const [renaming, setRenaming] = useState<CvSummary | null>(null);
@@ -115,7 +115,7 @@ export function CvManager({ cvs }: { cvs: CvSummary[] }) {
         {uploading && <p className="mt-3 text-sm text-muted-foreground">Reading and checking…</p>}
       </form>
 
-      <JdScorePanel cvs={cvs.map((cv) => ({ id: cv.id, name: cv.name }))} />
+      <JdScorePanel cvs={cvs.map((cv) => ({ id: cv.id, name: cv.name }))} checks={checks} />
 
       {cvs.length === 0 ? (
         <div className="rounded-xl bg-card px-6 py-16 text-center ring-1 ring-foreground/10">

@@ -1,10 +1,12 @@
 import { z } from "zod";
+import type { CvProfile } from "@/lib/cv/profile";
 import {
   looksLikeFragmentedColumns,
   looksLikeMultiColumn,
   missingStandardHeadings,
   SECTION_LABELS,
   wordCount,
+  type CvSectionKey,
   type CvSections,
   type PositionedText,
 } from "@/lib/cv/sections";
@@ -54,7 +56,12 @@ export function hasTableMarkup(text: string, hasTable = false) {
   return text.split("\n").some((line) => (line.match(/\|/g) ?? []).length >= 2);
 }
 
-export function detectIssues(text: string, sections: CvSections, signals: ExtractSignals = {}): CvIssue[] {
+export function detectIssues(
+  text: string,
+  sections: CvSections,
+  signals: ExtractSignals = {},
+  profile: CvProfile = "tech",
+): CvIssue[] {
   if (!hasExtractableText(text)) {
     return [
       {
@@ -93,13 +100,21 @@ export function detectIssues(text: string, sections: CvSections, signals: Extrac
     });
   }
 
-  const missing = missingStandardHeadings(sections);
+  const required: CvSectionKey[] =
+    profile === "service" ? ["summary", "experience", "skills"] : ["summary", "experience", "education", "skills"];
+  const missing = (profile === "service" ? required : missingStandardHeadings(sections)).filter(
+    (key) => !sections[key].found,
+  );
   if (missing.length > 0) {
     const names = missing.map((key) => SECTION_LABELS[key]).join(", ");
+    const expected =
+      profile === "service"
+        ? "Use Summary, Experience, and Skills. Education and Projects are optional for shift work."
+        : "Use Summary, Experience, Education, and Skills so a parser can find them.";
     issues.push({
       code: "missing_headings",
       title: "Missing standard headings",
-      detail: `Harbor didn't find these headings: ${names}. Use Summary, Experience, Education, and Skills so a parser can find them.`,
+      detail: `Harbor didn't find these headings: ${names}. ${expected}`,
       severity: "medium",
     });
   }

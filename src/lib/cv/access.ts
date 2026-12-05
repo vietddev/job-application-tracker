@@ -5,6 +5,11 @@ export class CvAccessError extends Error {
   }
 }
 
+export function readOwnedJobCheck<T extends { userId: string }>(userId: string, row: T | null | undefined): T | null {
+  if (!row || row.userId !== userId) return null;
+  return row;
+}
+
 export function readOwnedCv<T extends { userId: string }>(userId: string, cv: T | null | undefined): T | null {
   if (!cv || cv.userId !== userId) return null;
   return cv;

@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { analyzeCvText } from "@/lib/cv/analyze";
-import { authorizeCvLink, readOwnedCv } from "@/lib/cv/access";
+import { authorizeCvLink, readOwnedCv, readOwnedJobCheck } from "@/lib/cv/access";
 import { extractCv } from "@/lib/cv/extract";
 import { MAX_CV_BYTES, identifyCvUpload } from "@/lib/cv/file";
 import { CV_TOO_LARGE_MESSAGE, cvFileTooLarge, cvUploadErrorMessage } from "@/lib/cv/limits";
@@ -291,6 +291,14 @@ describe("job match", () => {
 describe("CV isolation", () => {
   const own = { id: "cv-a", userId: "user-a", name: "Mine" };
   const other = { id: "cv-b", userId: "user-b", name: "Theirs" };
+
+  it("refuses to read another user's saved job check", () => {
+    const own = { id: "check-a", userId: "user-a" };
+    const other = { id: "check-b", userId: "user-b" };
+    assert.equal(readOwnedJobCheck("user-a", other), null);
+    assert.equal(readOwnedJobCheck("user-a", null), null);
+    assert.equal(readOwnedJobCheck("user-a", own)?.id, "check-a");
+  });
 
   it("refuses to read another user's CV", () => {
     assert.equal(readOwnedCv("user-a", other), null);

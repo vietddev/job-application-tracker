@@ -18,13 +18,13 @@ const STANDARD_HEADINGS: CvSectionKey[] = ["summary", "experience", "education",
 const HEADING_PATTERNS: Record<CvSectionKey, RegExp> = {
   contact: /^(contact|contact information|contact info|personal details|personal information|personal info)$/i,
   summary:
-    /^(summary|professional summary|career summary|profile|professional profile|about|about me|objective|career objective)$/i,
+    /^(summary|professional summary|career summary|profile|professional profile|about|about me|objective|career objective|yhteenveto|profiili|sammanfattning)$/i,
   experience:
-    /^(experience|work experience|professional experience|employment|employment history|work history|relevant experience|professional history)$/i,
-  education: /^(education|academic background|academics|education and training)$/i,
-  projects: /^(projects|personal projects|selected projects|side projects|key projects)$/i,
+    /^(experience|work experience|professional experience|employment|employment history|work history|relevant experience|professional history|tyokokemus|kokemus|arbetslivserfarenhet|arbetserfarenhet)$/i,
+  education: /^(education|academic background|academics|education and training|koulutus|utbildning)$/i,
+  projects: /^(projects|personal projects|selected projects|side projects|key projects|projektit|projekt)$/i,
   skills:
-    /^(skills|technical skills|core skills|core competencies|competencies|technologies|tools|technical tools|skills and tools)$/i,
+    /^(skills|technical skills|core skills|core competencies|competencies|technologies|tools|technical tools|skills and tools|taidot|osaaminen|kielitaito|certificates|certifications|licences|licenses|kortit|sertifikaatit|patevyydet|kompetenser|fardigheter)$/i,
 };
 
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
@@ -77,7 +77,7 @@ export function normalizeNewlines(text: string) {
 }
 
 export function wordCount(text: string) {
-  const words = text.trim().match(/[A-Za-z0-9][A-Za-z0-9+.#-]*/g);
+  const words = text.trim().match(/[A-Za-z0-9\u00C0-\u024F][A-Za-z0-9\u00C0-\u024F+.#-]*/g);
   return words?.length ?? 0;
 }
 
@@ -93,8 +93,12 @@ export function normalizeHeading(line: string) {
     .trim();
 }
 
+function foldHeading(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "");
+}
+
 export function matchHeading(line: string): CvSectionKey | null {
-  const cleaned = normalizeHeading(line);
+  const cleaned = foldHeading(normalizeHeading(line));
   if (!cleaned || cleaned.length > 40) return null;
   if (cleaned.split(" ").length > 5) return null;
   if (BULLET.test(line)) return null;

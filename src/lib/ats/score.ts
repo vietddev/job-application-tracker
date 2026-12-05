@@ -127,6 +127,19 @@ const ACTION_VERBS = new Set([
   "influence",
   "align",
   "communicate",
+  "serve",
+  "clean",
+  "stock",
+  "handle",
+  "operate",
+  "prepare",
+  "wash",
+  "greet",
+  "pack",
+  "brew",
+  "cashier",
+  "restock",
+  "welcome",
 ]);
 
 export const WEAK_OPENING =

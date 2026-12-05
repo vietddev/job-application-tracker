@@ -34,6 +34,7 @@ model User {
   applications  Application[]
   resumes       Resume[]
   cvFiles       CvFile[]
+  jobChecks     CvJobMatch[]
   /// Unused. The relation remains so existing databases keep AiUsage.
   aiUsages      AiUsage[]
   /// Unused. The relation remains so existing databases keep KeywordCache.
@@ -114,8 +115,28 @@ model CvFile {
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
   applications     Application[]
+  jobChecks        CvJobMatch[]
 
   @@index([userId])
+}
+
+/// A CV scored against one job description. Deleted with the CV.
+model CvJobMatch {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cvFileId       String
+  cvFile         CvFile   @relation(fields: [cvFileId], references: [id], onDelete: Cascade)
+  jobTitle       String?
+  company        String?
+  jobDescription String   @db.Text
+  score          Int
+  details        Json
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([cvFileId])
 }
 
 /// Unused. Previously counted AI rewrite and keyword calls per UTC day.

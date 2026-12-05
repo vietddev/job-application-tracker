@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { JdScorePanel } from "@/components/cv/jd-score-panel";
+import { JdScorePanel, type SavedJobCheck } from "@/components/cv/jd-score-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -34,7 +34,7 @@ const BREAKDOWN: { key: keyof typeof OVERALL_WEIGHTS; label: string }[] = [
   { key: "length", label: "Length and clarity" },
 ];
 
-export function CvDetail({ cv }: { cv: CvFileDTO }) {
+export function CvDetail({ cv, checks }: { cv: CvFileDTO; checks: SavedJobCheck[] }) {
   const router = useRouter();
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(cv.name);
@@ -113,7 +113,7 @@ export function CvDetail({ cv }: { cv: CvFileDTO }) {
         <OverallCheck details={details} score={cv.overallScore} />
       </div>
 
-      <JdScorePanel cvs={[{ id: cv.id, name: cv.name }]} />
+      <JdScorePanel cvs={[{ id: cv.id, name: cv.name }]} checks={checks} />
 
       <AlertDialog open={renaming} onOpenChange={setRenaming}>
         <AlertDialogContent>

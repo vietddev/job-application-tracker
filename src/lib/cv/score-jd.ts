@@ -1,4 +1,4 @@
-import { extractKeywordsHeuristic } from "@/lib/ats/keywords";
+import { extractKeywordsHeuristic, isJobSkill } from "@/lib/ats/keywords";
 import { scoreJobMatch, type MatchDetails } from "@/lib/cv/job-match";
 import type { CvSections } from "@/lib/cv/sections";
 import { zodMessage } from "@/lib/validators";
@@ -27,15 +27,24 @@ export type JdScoreCv = {
 };
 
 export function topKeywordFixes(details: MatchDetails): JdFix[] {
-  const ranked = details.highlightedMissing.length > 0 ? details.highlightedMissing : details.missingKeywords.slice(0, 3);
-  return ranked.map((keyword) => ({
+  const pool = [...details.highlightedMissing, ...details.missingKeywords];
+  const seen = new Set<string>();
+  const skills: string[] = [];
+  for (const keyword of pool) {
+    const key = keyword.toLowerCase();
+    if (seen.has(key) || !isJobSkill(keyword)) continue;
+    seen.add(key);
+    skills.push(keyword);
+    if (skills.length === 3) break;
+  }
+  return skills.map((keyword) => ({
     id: keyword.toLowerCase(),
     title: `Missing ${keyword}`,
-    detail: `This job description repeats "${keyword}", and Harbor did not find it in the CV.`,
+    detail: `This job asks for ${keyword}, and Harbor did not find it in the CV.`,
   }));
 }
 
-/** Same deterministic match as an application. Nothing here is stored. */
+/** Same deterministic match as an application. The route stores the result. */
 export function scoreCvAgainstJob(input: {
   text: string;
   experienceText: string;
@@ -75,5 +84,6 @@ export function jdScoreFromCv(cv: JdScoreCv | null, body: unknown) {
     fixes: scored.fixes,
     role: parsed.data.role,
     company: parsed.data.company,
+    jobDescription: parsed.data.jobDescription,
   };
 }
