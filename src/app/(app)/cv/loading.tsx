@@ -1,17 +1,43 @@
+import { LoadingRegion, Skeleton } from "@/components/ui/skeleton";
+
+const VERSIONS = ["one", "two", "three"] as const;
+
 export default function CvLoading() {
   return (
-    <div className="space-y-5" aria-busy="true" aria-live="polite">
-      <div className="space-y-2">
-        <div className="h-9 w-16 animate-pulse rounded-lg bg-muted" />
-        <div className="h-4 w-full max-w-xl animate-pulse rounded-lg bg-muted" />
+    <LoadingRegion label="Loading CVs" className="space-y-5">
+      <div>
+        <h1 className="font-heading text-3xl tracking-tight">CV</h1>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+          Upload a PDF or DOCX you already have. Harbor reads the text, checks it, and keeps that
+          text. The original file is not stored.
+        </p>
       </div>
-      <div className="h-28 animate-pulse rounded-xl bg-muted" />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {Array.from({ length: 3 }).map((_, index) => (
-          <div key={index} className="h-36 animate-pulse rounded-xl bg-muted" />
+
+      <div className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+        <div className="text-sm font-medium">Upload a CV</div>
+        <p className="mt-1 text-xs text-muted-foreground">
+          PDF or DOCX, up to 5 MB. A check runs as soon as it uploads.
+        </p>
+        <Skeleton className="mt-3 h-8 w-64 max-w-full rounded-lg" />
+      </div>
+
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {VERSIONS.map((version) => (
+          <li key={version} className="flex flex-col rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+            <div className="flex items-start justify-between gap-3">
+              <Skeleton className="h-7 w-32" />
+              <Skeleton className="h-6 w-10 rounded-full" />
+            </div>
+            <Skeleton className="mt-2 h-4 w-40" />
+            <Skeleton className="mt-2 h-4 w-28" />
+            <div className="mt-4 flex flex-wrap gap-1">
+              <Skeleton className="h-8 w-14 rounded-lg" />
+              <Skeleton className="h-8 w-16 rounded-lg" />
+              <Skeleton className="h-8 w-14 rounded-lg" />
+            </div>
+          </li>
         ))}
-      </div>
-      <p className="text-sm text-muted-foreground">Loading your CVs…</p>
-    </div>
+      </ul>
+    </LoadingRegion>
   );
 }
