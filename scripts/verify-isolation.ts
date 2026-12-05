@@ -9,7 +9,6 @@ import {
   updateApplication,
   updateApplicationStage,
 } from "../src/lib/applications";
-import { consumeAiCall } from "../src/lib/ai/rate-limit";
 import { CvAccessError } from "../src/lib/cv/access";
 import { createCvFromText, deleteCv, getCv, listCvs, renameCv } from "../src/lib/cv/files";
 import { salaryOverlaps } from "../src/lib/filters";
@@ -153,16 +152,6 @@ async function main() {
       cvFileId: createdA.cv.id,
     });
     assert.equal(linked?.cvFileId, createdA.cv.id);
-
-    const first = await consumeAiCall(userA.id, { limit: 2 });
-    const second = await consumeAiCall(userA.id, { limit: 2 });
-    const third = await consumeAiCall(userA.id, { limit: 2 });
-    assert.equal(first.ok, true);
-    assert.equal(second.ok, true);
-    assert.equal(third.ok, false);
-    const otherUser = await consumeAiCall(userB.id, { limit: 2 });
-    assert.equal(otherUser.ok, true);
-    if (otherUser.ok) assert.equal(otherUser.remaining, 1);
 
     const moved = await updateApplicationStage(userA.id, appA.id, "INTERVIEWING");
     assert.equal(moved?.stage, "INTERVIEWING");

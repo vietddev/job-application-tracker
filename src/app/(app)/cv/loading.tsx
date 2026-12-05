@@ -16,10 +16,16 @@ export default function CvLoading() {
       <div className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
         <div className="text-sm font-medium">Upload a CV</div>
         <p className="mt-1 text-xs text-muted-foreground">
-          PDF or DOCX, up to 5 MB. A check runs as soon as it uploads.
+          PDF or DOCX, up to 4 MB. A check runs as soon as it uploads.
         </p>
         <Skeleton className="mt-3 h-8 w-64 max-w-full rounded-lg" />
       </div>
+
+      <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+        <h2 className="font-heading text-xl tracking-tight">Score against a job description</h2>
+        <Skeleton className="mt-2 h-4 w-full max-w-xl" />
+        <Skeleton className="mt-4 h-24 w-full rounded-lg" />
+      </section>
 
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {VERSIONS.map((version) => (

@@ -145,7 +145,7 @@ function bulletFix(bullet: CvBullet): OverallFix | null {
   return {
     id: `${kind}:${bullet.line}`,
     title,
-    detail: `${reasons.join(" ")} A rewrite can tighten this line. Use [X%] where only you know the figure.`.trim(),
+    detail: `${reasons.join(" ")} Tighten this line with a specific action. Use [X%] where only you know the figure.`.trim(),
     line: bullet.line,
     bulletText: text,
     priority: kind === "metric" ? 40 : vague ? 48 : 52,

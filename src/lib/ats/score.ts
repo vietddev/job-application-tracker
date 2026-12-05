@@ -1,8 +1,5 @@
 import { stemVariants } from "@/lib/ats/text";
 
-export const TRUTHFULNESS_NOTE =
-  "Keep every rewrite truthful. Placeholders like [X%] are for numbers only you know — Harbor will not invent figures.";
-
 const ACTION_VERBS = new Set([
   "lead",
   "led",

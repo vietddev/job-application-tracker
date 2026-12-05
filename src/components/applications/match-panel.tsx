@@ -32,7 +32,6 @@ export function MatchPanel({
   uploading,
   details,
   checkedAt,
-  note,
   pending,
   onCheck,
 }: {
@@ -44,7 +43,6 @@ export function MatchPanel({
   uploading: boolean;
   details: MatchDetails | null;
   checkedAt: string | null;
-  note: string | null;
   pending: boolean;
   onCheck: () => void;
 }) {
@@ -98,8 +96,6 @@ export function MatchPanel({
       <p className="mt-2 text-xs text-muted-foreground">
         Uploading from here adds a CV version and selects it. Harbor stores the text it reads, not the original file.
       </p>
-
-      {note && <p className="mt-3 text-sm text-muted-foreground">{note}</p>}
 
       {legacyScore ? (
         <div className="mt-3">

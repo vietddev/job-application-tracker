@@ -1,9 +1,8 @@
 import "server-only";
 
 import { toApplicationDTO } from "@/lib/applications";
-import { keywordsForJob } from "@/lib/ai/extract-keywords";
 import { readOwnedCv } from "@/lib/cv/access";
-import { scoreJobMatch } from "@/lib/cv/job-match";
+import { scoreCvAgainstJob } from "@/lib/cv/score-jd";
 import { parseSections } from "@/lib/cv/sections";
 import { prisma } from "@/lib/prisma";
 
@@ -31,16 +30,14 @@ export async function checkApplicationMatch(userId: string, applicationId: strin
   }
 
   const sections = parseSections(cv.sections);
-  const extracted = await keywordsForJob(userId, jobDescription);
-  const details = scoreJobMatch({
+  const scored = scoreCvAgainstJob({
     text: cv.extractedText,
     experienceText: sections?.experience.text ?? "",
-    keywords: extracted.keywords,
-    targetRole: application.role,
     overallScore: cv.overallScore ?? 0,
-    keywordSource: extracted.source,
     jobDescription,
+    targetRole: application.role,
   });
+  const details = scored.details;
 
   await prisma.application.updateMany({
     where: { id: applicationId, userId },
@@ -61,6 +58,5 @@ export async function checkApplicationMatch(userId: string, applicationId: strin
   return {
     ok: true as const,
     application: toApplicationDTO(updated),
-    note: extracted.note,
   };
 }

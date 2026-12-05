@@ -6,13 +6,12 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/**": ["./src/generated/prisma/*.node"],
   },
-  // CV uploads are capped at 5 MB. The proxy buffers request bodies, and the
-  // default is 10 MB, which would accept a file this route then rejects.
-  // 6 MB leaves room for multipart overhead around a 5 MB PDF or DOCX.
-  // A larger body is truncated rather than rejected, so the upload route
-  // also checks Content-Length and the file size.
+  // CV uploads are capped at 4 MB so the multipart body stays under Vercel's
+  // 4.5 MB function payload limit. The proxy buffers request bodies.
+  // 4.5 MB matches that platform cap. A larger body is truncated rather than
+  // rejected, so the upload route also checks Content-Length and the file size.
   experimental: {
-    proxyClientMaxBodySize: "6mb",
+    proxyClientMaxBodySize: "4.5mb",
   },
 
   // Fully per-user pages. Cache Components prerenders a static shell and

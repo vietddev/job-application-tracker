@@ -29,6 +29,7 @@ export const matchDetailsSchema = z.object({
   matchedKeywords: z.array(z.string()),
   missingKeywords: z.array(z.string()),
   highlightedMissing: z.array(z.string()),
+  // "ai" stays so match details saved before keyword extraction was deterministic still parse.
   keywordSource: z.enum(["ai", "heuristic"]),
 });
 

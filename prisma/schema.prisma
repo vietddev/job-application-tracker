@@ -34,7 +34,9 @@ model User {
   applications  Application[]
   resumes       Resume[]
   cvFiles       CvFile[]
+  /// Unused. The relation remains so existing databases keep AiUsage.
   aiUsages      AiUsage[]
+  /// Unused. The relation remains so existing databases keep KeywordCache.
   keywordCaches KeywordCache[]
 }
 
@@ -116,6 +118,8 @@ model CvFile {
   @@index([userId])
 }
 
+/// Unused. Previously counted AI rewrite and keyword calls per UTC day.
+/// Left in place so existing databases keep the table. No migration drops it.
 model AiUsage {
   id     String   @id @default(cuid())
   userId String
@@ -126,6 +130,8 @@ model AiUsage {
   @@unique([userId, day])
 }
 
+/// Unused. Previously cached model-extracted job keywords.
+/// Matching now uses the built-in keyword list only. Left in place so existing databases keep the table.
 model KeywordCache {
   id          String   @id @default(cuid())
   userId      String

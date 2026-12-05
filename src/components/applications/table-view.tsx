@@ -152,7 +152,7 @@ function SortHead({
   const Icon = direction === "asc" ? ArrowUp : ArrowDown;
   return (
     <TableHead>
-      <button type="button" onClick={onClick} className="inline-flex items-center gap-1">
+      <button type="button" onClick={onClick} className="inline-flex cursor-pointer items-center gap-1">
         {label}
         {active && <Icon className="size-3.5" aria-hidden />}
         <span className="sr-only">{active ? `, sorted ${direction === "asc" ? "ascending" : "descending"}` : ", sortable"}</span>

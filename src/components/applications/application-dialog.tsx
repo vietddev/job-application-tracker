@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { formatSalary, todayInputValue } from "@/lib/format";
+import { CV_TOO_LARGE_MESSAGE, cvFileTooLarge, cvUploadErrorMessage, readUploadJson } from "@/lib/cv/limits";
 import {
   SALARY_ORDER_MESSAGE,
   formatMoneyInput,
@@ -139,7 +140,6 @@ function ApplicationForm({
 }) {
   const [draft, setDraft] = useState<Draft>(() => fromApplication(application));
   const [live, setLive] = useState(application);
-  const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [matching, setMatching] = useState(false);
@@ -228,7 +228,6 @@ function ApplicationForm({
     const data = (await response.json().catch(() => null)) as {
       error?: string;
       application?: ApplicationDTO;
-      note?: string | null;
     } | null;
     setMatching(false);
     if (!response.ok || !data?.application) {
@@ -236,26 +235,29 @@ function ApplicationForm({
       return;
     }
     setLive(data.application);
-    setNote(data.note ?? null);
     onUpdated(data.application);
   }
 
   async function uploadCv(file: File) {
     if (!live) return;
+    if (cvFileTooLarge(file.size)) {
+      setError(CV_TOO_LARGE_MESSAGE);
+      return;
+    }
     setUploading(true);
     setError(null);
     const body = new FormData();
     body.set("file", file);
     body.set("applicationId", live.id);
     const response = await fetch("/api/cv", { method: "POST", body });
-    const data = (await response.json().catch(() => null)) as {
+    const data = await readUploadJson<{
       error?: string;
       cv?: CvFileDTO;
       application?: ApplicationDTO | null;
-    } | null;
+    }>(response);
     setUploading(false);
     if (!response.ok || !data?.cv) {
-      setError(data?.error ?? "Couldn't read that file.");
+      setError(cvUploadErrorMessage(response.status, data, "Couldn't read that file."));
       return;
     }
     setCvOptions((current) => [data.cv!, ...current.filter((item) => item.id !== data.cv!.id)]);
@@ -419,7 +421,6 @@ function ApplicationForm({
             uploading={uploading}
             details={live.matchDetails}
             checkedAt={live.matchCheckedAt}
-            note={note}
             pending={matching}
             onCheck={() => void checkMatch()}
           />
