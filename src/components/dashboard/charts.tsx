@@ -21,19 +21,40 @@ export function TimelineChart({
     <div className="h-64 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke="oklch(0.89 0.014 80)" />
-          <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
-          <YAxis allowDecimals={false} tickLine={false} axisLine={false} fontSize={12} width={32} />
+          <CartesianGrid vertical={false} stroke="var(--border)" />
+          <XAxis
+            dataKey="label"
+            tickLine={false}
+            axisLine={false}
+            tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+          />
+          <YAxis
+            allowDecimals={false}
+            tickLine={false}
+            axisLine={false}
+            tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+            width={32}
+          />
           <Tooltip
-            cursor={{ fill: "oklch(0.94 0.014 85)" }}
+            cursor={{ fill: "var(--muted)" }}
             contentStyle={{
+              background: "var(--popover)",
+              color: "var(--popover-foreground)",
               borderRadius: 12,
-              border: "1px solid oklch(0.89 0.014 80)",
+              border: "1px solid var(--border)",
               fontSize: 13,
             }}
+            labelStyle={{ color: "var(--popover-foreground)" }}
+            itemStyle={{ color: "var(--popover-foreground)" }}
             formatter={(value) => [value ?? 0, "Applications"]}
           />
-          <Bar dataKey="count" fill="oklch(0.38 0.065 175)" radius={[6, 6, 0, 0]} maxBarSize={42} />
+          <Bar
+            dataKey="count"
+            fill="var(--primary)"
+            radius={[6, 6, 0, 0]}
+            maxBarSize={42}
+            isAnimationActive={false}
+          />
         </BarChart>
       </ResponsiveContainer>
     </div>

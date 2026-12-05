@@ -66,6 +66,8 @@ Log in as one, then the other, to confirm the lists never mix.
 - Create, edit, and delete applications. Fields: company, role, job link, date applied, salary range, notes, and stage.
 - Switch between a Kanban board and a table. Drag a card to another column to change its stage. Sort the table by clicking a column header.
 - Filter both views by stage, company or role text, date applied, and an optional overlapping salary range.
+- Import a CSV from any spreadsheet. Harbor guesses the columns, lets you correct the mapping, and previews every row — including unreadable values and duplicates — before saving.
+- Switch between a near-black dark theme (the default) and the light theme. The choice is remembered on this browser.
 - Read dashboard stats: totals, counts per stage, applications over the last six months, response rate, and offer rate.
 
 Response rate is `(Interviewing + Offer + Rejected) / everything except Wishlist`. Offer rate is `Offer / everything except Wishlist`. Both use the current stage, not a history of moves. Wishlist items are not treated as submitted.

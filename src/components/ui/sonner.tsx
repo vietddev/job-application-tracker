@@ -1,12 +1,21 @@
 "use client"
 
+import { useTheme } from "next-themes"
+import { useSyncExternalStore } from "react"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
+function subscribe() {
+  return () => {}
+}
+
 const Toaster = ({ ...props }: ToasterProps) => {
+  const { resolvedTheme } = useTheme()
+  const mounted = useSyncExternalStore(subscribe, () => true, () => false)
+  const theme = mounted && resolvedTheme === "light" ? "light" : "dark"
   return (
     <Sonner
-      theme="light"
+      theme={theme}
       className="toaster group"
       icons={{
         success: (

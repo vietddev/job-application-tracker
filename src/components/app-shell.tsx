@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Anchor } from "lucide-react";
 import { LogoutButton } from "@/components/logout-button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "cn";
 import type { PublicUser } from "@/lib/types";
 
@@ -50,11 +51,12 @@ export function AppShell({
               );
             })}
           </nav>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex items-center gap-2 sm:gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-medium leading-none">{user.name}</p>
               <p className="mt-1 text-xs text-muted-foreground">{user.email}</p>
             </div>
+            <ThemeToggle />
             <LogoutButton />
           </div>
         </div>

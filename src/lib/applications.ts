@@ -38,6 +38,14 @@ function filterNumbers(filters: Filters) {
   return { salaryMin, salaryMax };
 }
 
+export async function listApplicationIdentities(userId: string) {
+  return prisma.application.findMany({
+    where: { userId },
+    select: { id: true, company: true, role: true },
+    orderBy: { updatedAt: "desc" },
+  });
+}
+
 export async function listApplications(userId: string, filters: Filters) {
   const where: Prisma.ApplicationWhereInput = { userId };
 

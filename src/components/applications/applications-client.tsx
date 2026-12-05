@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ApplicationDialog } from "@/components/applications/application-dialog";
 import { Board } from "@/components/applications/board";
 import { TableView } from "@/components/applications/table-view";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -17,6 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { STAGE_META } from "@/lib/stages";
 import type { ApplicationDTO, Stage, ViewMode } from "@/lib/types";
+import { cn } from "cn";
 
 export function ApplicationsClient({
   applications,
@@ -98,9 +100,14 @@ export function ApplicationsClient({
                 : `${items.length} ${items.length === 1 ? "role" : "roles"}. Click a column header to sort.`}
           </p>
         </div>
-        <Button type="button" onClick={openCreate}>
-          New application
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/applications/import" className={cn(buttonVariants({ variant: "outline" }))}>
+            Import CSV
+          </Link>
+          <Button type="button" onClick={openCreate}>
+            New application
+          </Button>
+        </div>
       </div>
 
       {view === "board" ? (
