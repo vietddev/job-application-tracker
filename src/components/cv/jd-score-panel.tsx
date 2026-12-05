@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { matchBadgeClass } from "@/lib/ats/score";
+import type { CvType } from "@/lib/cv/cv-type";
 import { FIT_LABEL, MATCH_WEIGHTS, type MatchDetails } from "@/lib/cv/job-match";
 import { readUploadJson } from "@/lib/cv/limits";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "cn";
 
-type CvChoice = { id: string; name: string };
+type CvChoice = { id: string; name: string; cvType: CvType };
 
 type JdFix = { id: string; title: string; detail: string };
 
@@ -134,6 +135,7 @@ export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJo
 
   const details = result?.details ?? null;
   const heading = [result?.role, result?.company].filter(Boolean).join(" at ");
+  const regular = selected?.cvType === "REGULAR";
 
   return (
     <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
@@ -225,22 +227,7 @@ export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJo
               </p>
             </div>
           </div>
-          <ul className="space-y-2">
-            {BREAKDOWN.map((item) => (
-              <li key={item.key}>
-                <div className="flex justify-between text-xs">
-                  <span>
-                    {item.label}
-                    <span className="text-muted-foreground"> · {MATCH_WEIGHTS[item.key]}%</span>
-                  </span>
-                  <span className="tabular-nums">{details.breakdown[item.key]}</span>
-                </div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-primary" style={{ width: `${details.breakdown[item.key]}%` }} />
-                </div>
-              </li>
-            ))}
-          </ul>
+          <Breakdown details={details} regular={regular} />
           <KeywordList title="Matched" keywords={details.matchedKeywords} empty="No keywords matched yet." tone="matched" />
           <KeywordList
             title="Missing"
@@ -278,6 +265,7 @@ export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJo
                 details={open.details}
                 fixes={open.fixes}
                 caption={`${checkHeading(open)} · ${open.cvName}`}
+                regular={cvs.find((cv) => cv.id === open.cvFileId)?.cvType === "REGULAR"}
               />
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" disabled={busyId === open.id} onClick={() => void rerun(open)}>
@@ -351,14 +339,38 @@ function SavedChecks({
   );
 }
 
+function Breakdown({ details, regular }: { details: MatchDetails; regular: boolean }) {
+  const rows = regular ? BREAKDOWN.filter((item) => item.key !== "quality") : BREAKDOWN;
+  return (
+    <ul className="space-y-2">
+      {rows.map((item) => (
+        <li key={item.key}>
+          <div className="flex justify-between text-xs">
+            <span>
+              {item.label}
+              {regular ? null : <span className="text-muted-foreground"> · {MATCH_WEIGHTS[item.key]}%</span>}
+            </span>
+            <span className="tabular-nums">{details.breakdown[item.key]}</span>
+          </div>
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
+            <div className="h-full rounded-full bg-primary" style={{ width: `${details.breakdown[item.key]}%` }} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function ScoreBody({
   details,
   fixes,
   caption,
+  regular,
 }: {
   details: MatchDetails;
   fixes: JdFix[];
   caption: string;
+  regular: boolean;
 }) {
   return (
     <div className="space-y-4">
@@ -371,22 +383,7 @@ function ScoreBody({
           <p className="text-xs text-muted-foreground">{caption}</p>
         </div>
       </div>
-      <ul className="space-y-2">
-        {BREAKDOWN.map((item) => (
-          <li key={item.key}>
-            <div className="flex justify-between text-xs">
-              <span>
-                {item.label}
-                <span className="text-muted-foreground"> · {MATCH_WEIGHTS[item.key]}%</span>
-              </span>
-              <span className="tabular-nums">{details.breakdown[item.key]}</span>
-            </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-primary" style={{ width: `${details.breakdown[item.key]}%` }} />
-            </div>
-          </li>
-        ))}
-      </ul>
+      <Breakdown details={details} regular={regular} />
       <KeywordList title="Matched" keywords={details.matchedKeywords} empty="No keywords matched yet." tone="matched" />
       <KeywordList
         title="Missing"

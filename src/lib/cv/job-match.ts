@@ -99,19 +99,24 @@ export function scoreJobMatch(input: {
   overallScore: number;
   keywordSource: "ai" | "heuristic";
   jobDescription: string;
+  /** Regular CVs have no ATS quality score. Keyword and experience weights are scaled to 100. */
+  omitQuality?: boolean;
 }): MatchDetails {
   const { matched, missing } = matchKeywordList(input.keywords, input.text);
   const breakdown: MatchBreakdown = {
     keywords: input.keywords.length === 0 ? 0 : clamp((matched.length / input.keywords.length) * 100),
     experience: experienceRelevance(input.experienceText, input.keywords, input.targetRole, input.jobDescription),
-    quality: clamp(input.overallScore),
+    quality: input.omitQuality ? 0 : clamp(input.overallScore),
   };
-  const weighted =
-    breakdown.keywords * MATCH_WEIGHTS.keywords +
-    breakdown.experience * MATCH_WEIGHTS.experience +
-    breakdown.quality * MATCH_WEIGHTS.quality;
+  const weighted = input.omitQuality
+    ? (breakdown.keywords * MATCH_WEIGHTS.keywords + breakdown.experience * MATCH_WEIGHTS.experience) /
+      (MATCH_WEIGHTS.keywords + MATCH_WEIGHTS.experience)
+    : (breakdown.keywords * MATCH_WEIGHTS.keywords +
+        breakdown.experience * MATCH_WEIGHTS.experience +
+        breakdown.quality * MATCH_WEIGHTS.quality) /
+      100;
   return {
-    score: clamp(weighted / 100),
+    score: clamp(weighted),
     label: FIT_LABEL,
     version: 2,
     breakdown,

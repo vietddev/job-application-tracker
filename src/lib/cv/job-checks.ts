@@ -136,12 +136,14 @@ export async function rerunJobCheck(userId: string, id: string) {
   }
   const cv = await getCv(userId, row.cvFileId);
   if (!cv) return { ok: false as const, status: 404, error: "Job check not found." };
+  const regular = cv.cvType === "REGULAR";
   const scored = scoreCvAgainstJob({
     text: cv.extractedText,
     experienceText: cv.sections.experience.text,
-    overallScore: cv.overallScore ?? 0,
+    overallScore: regular ? 0 : (cv.overallScore ?? 0),
     jobDescription: row.jobDescription,
     targetRole: row.jobTitle ?? "",
+    regular,
   });
   const updated = await prisma.cvJobMatch.updateMany({
     where: { id, userId },

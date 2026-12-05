@@ -1,4 +1,5 @@
 import { extractKeywordsHeuristic, isJobSkill } from "@/lib/ats/keywords";
+import type { CvType } from "@/lib/cv/cv-type";
 import { scoreJobMatch, type MatchDetails } from "@/lib/cv/job-match";
 import type { CvSections } from "@/lib/cv/sections";
 import { zodMessage } from "@/lib/validators";
@@ -24,6 +25,7 @@ export type JdScoreCv = {
   extractedText: string;
   sections: CvSections;
   overallScore: number | null;
+  cvType?: CvType;
 };
 
 export function topKeywordFixes(details: MatchDetails): JdFix[] {
@@ -51,6 +53,7 @@ export function scoreCvAgainstJob(input: {
   overallScore: number;
   jobDescription: string;
   targetRole?: string;
+  regular?: boolean;
 }) {
   const keywords = extractKeywordsHeuristic(input.jobDescription);
   const details = scoreJobMatch({
@@ -58,9 +61,10 @@ export function scoreCvAgainstJob(input: {
     experienceText: input.experienceText,
     keywords,
     targetRole: input.targetRole?.trim() ?? "",
-    overallScore: input.overallScore,
+    overallScore: input.regular ? 0 : input.overallScore,
     keywordSource: "heuristic",
     jobDescription: input.jobDescription,
+    omitQuality: input.regular,
   });
   return { details, fixes: topKeywordFixes(details) };
 }
@@ -71,12 +75,14 @@ export function jdScoreFromCv(cv: JdScoreCv | null, body: unknown) {
   if (!parsed.success) {
     return { ok: false as const, status: 400, error: zodMessage(parsed.error) };
   }
+  const regular = cv.cvType === "REGULAR";
   const scored = scoreCvAgainstJob({
     text: cv.extractedText,
     experienceText: cv.sections.experience.text,
-    overallScore: cv.overallScore ?? 0,
+    overallScore: regular ? 0 : (cv.overallScore ?? 0),
     jobDescription: parsed.data.jobDescription,
     targetRole: parsed.data.role,
+    regular,
   });
   return {
     ok: true as const,

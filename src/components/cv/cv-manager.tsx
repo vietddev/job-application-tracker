@@ -4,7 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { CvTypeBadge, CvTypeToggle } from "@/components/cv/cv-type-toggle";
 import { JdScorePanel, type SavedJobCheck } from "@/components/cv/jd-score-panel";
+import type { CvType } from "@/lib/cv/cv-type";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -25,6 +27,7 @@ const ACCEPT = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-office
 export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobCheck[] }) {
   const router = useRouter();
   const [uploading, setUploading] = useState(false);
+  const [typeChoice, setTypeChoice] = useState<CvType | null>(null);
   const [renaming, setRenaming] = useState<CvSummary | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleting, setDeleting] = useState<CvSummary | null>(null);
@@ -38,6 +41,7 @@ export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobC
     setUploading(true);
     const body = new FormData();
     body.set("file", file);
+    if (typeChoice) body.set("cvType", typeChoice);
     const response = await fetch("/api/cv", { method: "POST", body });
     const data = await readUploadJson<{ cv?: CvFileDTO; error?: string }>(response);
     setUploading(false);
@@ -99,6 +103,14 @@ export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobC
           Upload a CV
         </label>
         <p className="mt-1 text-xs text-muted-foreground">PDF or DOCX, up to 4 MB. A check runs as soon as it uploads.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <CvTypeToggle value={typeChoice} onChange={setTypeChoice} disabled={uploading} />
+          <p className="text-xs text-muted-foreground">
+            {typeChoice
+              ? "This choice is used for the next upload."
+              : "Leave both unset and Harbor chooses Tech or Regular from the file."}
+          </p>
+        </div>
         <input
           id="cv-upload"
           name="file"
@@ -115,7 +127,10 @@ export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobC
         {uploading && <p className="mt-3 text-sm text-muted-foreground">Reading and checking…</p>}
       </form>
 
-      <JdScorePanel cvs={cvs.map((cv) => ({ id: cv.id, name: cv.name }))} checks={checks} />
+      <JdScorePanel
+        cvs={cvs.map((cv) => ({ id: cv.id, name: cv.name, cvType: cv.cvType }))}
+        checks={checks}
+      />
 
       {cvs.length === 0 ? (
         <div className="rounded-xl bg-card px-6 py-16 text-center ring-1 ring-foreground/10">
@@ -129,10 +144,15 @@ export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobC
           {cvs.map((cv) => (
             <li key={cv.id} className="flex flex-col rounded-xl bg-card p-4 ring-1 ring-foreground/10">
               <div className="flex items-start justify-between gap-3">
-                <Link href={`/cv/${cv.id}`} className="font-heading text-xl tracking-tight hover:text-primary">
-                  {cv.name}
-                </Link>
-                {cv.overallScore != null && (
+                <div className="min-w-0">
+                  <Link href={`/cv/${cv.id}`} className="font-heading text-xl tracking-tight hover:text-primary">
+                    {cv.name}
+                  </Link>
+                  <div className="mt-1">
+                    <CvTypeBadge cvType={cv.cvType} />
+                  </div>
+                </div>
+                {cv.cvType === "TECH" && cv.overallScore != null && (
                   <span
                     className={cn(
                       "rounded-full px-2 py-0.5 text-sm font-semibold tabular-nums",

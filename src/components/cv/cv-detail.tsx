@@ -4,7 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { CvTypeToggle } from "@/components/cv/cv-type-toggle";
 import { JdScorePanel, type SavedJobCheck } from "@/components/cv/jd-score-panel";
+import { REGULAR_CV_NOTE, type CvType } from "@/lib/cv/cv-type";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -41,6 +43,25 @@ export function CvDetail({ cv, checks }: { cv: CvFileDTO; checks: SavedJobCheck[
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const details = cv.overallDetails;
+  const regular = cv.cvType === "REGULAR";
+
+  async function changeType(next: CvType) {
+    if (next === cv.cvType) return;
+    setBusy(true);
+    const response = await fetch(`/api/cv/${cv.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cvType: next }),
+    });
+    const data = (await response.json().catch(() => null)) as { error?: string } | null;
+    setBusy(false);
+    if (!response.ok) {
+      toast.error(data?.error ?? "Couldn't update that CV.");
+      return;
+    }
+    toast.success(next === "REGULAR" ? "Marked as a regular CV" : "Marked as a tech CV");
+    router.refresh();
+  }
 
   async function rename(event: React.FormEvent) {
     event.preventDefault();
@@ -87,6 +108,9 @@ export function CvDetail({ cv, checks }: { cv: CvFileDTO; checks: SavedJobCheck[
             {new Date(cv.createdAt).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">The original file is not stored. This is the text Harbor read.</p>
+          <div className="mt-3">
+            <CvTypeToggle value={cv.cvType} onChange={(next) => void changeType(next)} disabled={busy} />
+          </div>
         </div>
         <div className="flex gap-2">
           <Button
@@ -107,13 +131,13 @@ export function CvDetail({ cv, checks }: { cv: CvFileDTO; checks: SavedJobCheck[
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]">
         <div className="space-y-4">
-          <Issues issues={cv.issues} />
+          {regular ? null : <Issues issues={cv.issues} />}
           <WhatHarborRead text={cv.extractedText} sections={cv.sections} />
         </div>
-        <OverallCheck details={details} score={cv.overallScore} />
+        {regular ? <RegularNote /> : <OverallCheck details={details} score={cv.overallScore} />}
       </div>
 
-      <JdScorePanel cvs={[{ id: cv.id, name: cv.name }]} checks={checks} />
+      <JdScorePanel cvs={[{ id: cv.id, name: cv.name, cvType: cv.cvType }]} checks={checks} />
 
       <AlertDialog open={renaming} onOpenChange={setRenaming}>
         <AlertDialogContent>
@@ -154,6 +178,15 @@ export function CvDetail({ cv, checks }: { cv: CvFileDTO; checks: SavedJobCheck[
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+function RegularNote() {
+  return (
+    <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10 lg:sticky lg:top-20">
+      <h2 className="font-heading text-xl tracking-tight">Job ads, not an ATS</h2>
+      <p className="mt-2 text-sm text-muted-foreground">{REGULAR_CV_NOTE}</p>
+    </section>
   );
 }
 

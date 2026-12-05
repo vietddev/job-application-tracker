@@ -1,12 +1,14 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { analyzeCvText, type CvAnalysis } from "@/lib/cv/analyze";
 import { readOwnedCv } from "@/lib/cv/access";
+import { applyCvType, resolveCvType, type CvType } from "@/lib/cv/cv-type";
 import { extractCv } from "@/lib/cv/extract";
 import { nameFromFilename } from "@/lib/cv/file";
 import type { CvIssue } from "@/lib/cv/issues";
 import { parseIssues } from "@/lib/cv/issues";
 import type { OverallDetails } from "@/lib/cv/overall";
 import { parseOverallDetails } from "@/lib/cv/overall";
+import { scoreCvAgainstJob } from "@/lib/cv/score-jd";
 import type { CvSections } from "@/lib/cv/sections";
 import { parseSections } from "@/lib/cv/sections";
 import { prisma } from "@/lib/prisma";
@@ -22,6 +24,7 @@ export type CvFileDTO = {
   issues: CvIssue[];
   overallScore: number | null;
   overallDetails: OverallDetails | null;
+  cvType: CvType;
   createdAt: string;
   updatedAt: string;
 };
@@ -31,6 +34,7 @@ export type CvSummary = {
   name: string;
   originalFilename: string;
   overallScore: number | null;
+  cvType: CvType;
   createdAt: string;
 };
 
@@ -46,6 +50,7 @@ type CvRow = {
   issues: Prisma.JsonValue;
   overallScore: number | null;
   overallDetails: Prisma.JsonValue;
+  cvType: CvType;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -72,9 +77,10 @@ function toDTO(row: CvRow): CvFileDTO {
       projects: { found: false, text: "", heading: null },
       skills: { found: false, text: "", heading: null },
     },
-    issues: parseIssues(row.issues) ?? [],
-    overallScore: row.overallScore,
-    overallDetails: parseOverallDetails(row.overallDetails),
+    issues: row.cvType === "REGULAR" ? [] : (parseIssues(row.issues) ?? []),
+    overallScore: row.cvType === "REGULAR" ? null : row.overallScore,
+    overallDetails: row.cvType === "REGULAR" ? null : parseOverallDetails(row.overallDetails),
+    cvType: row.cvType,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -97,6 +103,7 @@ export async function listCvSummaries(userId: string): Promise<CvSummary[]> {
       name: true,
       originalFilename: true,
       overallScore: true,
+      cvType: true,
       createdAt: true,
     },
     orderBy: { createdAt: "desc" },
@@ -105,7 +112,8 @@ export async function listCvSummaries(userId: string): Promise<CvSummary[]> {
     id: row.id,
     name: row.name,
     originalFilename: row.originalFilename,
-    overallScore: row.overallScore,
+    overallScore: row.cvType === "REGULAR" ? null : row.overallScore,
+    cvType: row.cvType,
     createdAt: row.createdAt.toISOString(),
   }));
 }
@@ -124,12 +132,15 @@ async function insertAnalysis(
     mimeType: string;
     sizeBytes: number;
     analysis: CvAnalysis;
+    cvType?: CvType;
   },
 ) {
   const name = validName(input.name);
   if (!name) {
     return { ok: false as const, error: "Give the CV a name up to 80 characters." };
   }
+  const cvType = input.cvType ?? resolveCvType(input.analysis.text);
+  const stored = applyCvType(input.analysis, cvType);
   const row = await prisma.cvFile.create({
     data: {
       userId,
@@ -137,11 +148,12 @@ async function insertAnalysis(
       originalFilename: input.originalFilename.slice(0, 200),
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes,
-      extractedText: input.analysis.text,
-      sections: input.analysis.sections,
-      issues: input.analysis.issues,
-      overallScore: input.analysis.overallScore,
-      overallDetails: input.analysis.overallDetails,
+      extractedText: stored.text,
+      sections: stored.sections,
+      issues: stored.issues,
+      overallScore: stored.overallScore,
+      overallDetails: stored.overallDetails ?? Prisma.DbNull,
+      cvType,
     },
   });
   return { ok: true as const, cv: toDTO(row) };
@@ -165,7 +177,7 @@ export async function createCvFromText(
 
 export async function createCvFromUpload(
   userId: string,
-  file: { filename: string; bytes: Uint8Array; name?: string },
+  file: { filename: string; bytes: Uint8Array; name?: string; cvType?: CvType | null },
 ) {
   const extracted = await extractCv(file.filename, file.bytes);
   if (!extracted.ok) return extracted;
@@ -179,7 +191,88 @@ export async function createCvFromUpload(
     mimeType: extracted.document.mimeType,
     sizeBytes: file.bytes.byteLength,
     analysis,
+    cvType: file.cvType ?? undefined,
   });
+}
+
+async function rescoreCv(userId: string, cv: CvRow) {
+  const sections = parseSections(cv.sections);
+  const experienceText = sections?.experience.text ?? "";
+  const regular = cv.cvType === "REGULAR";
+  const checks = await prisma.cvJobMatch.findMany({
+    where: { userId, cvFileId: cv.id },
+  });
+  for (const check of checks) {
+    const scored = scoreCvAgainstJob({
+      text: cv.extractedText,
+      experienceText,
+      overallScore: regular ? 0 : (cv.overallScore ?? 0),
+      jobDescription: check.jobDescription,
+      targetRole: check.jobTitle ?? "",
+      regular,
+    });
+    await prisma.cvJobMatch.updateMany({
+      where: { id: check.id, userId },
+      data: {
+        score: scored.details.score,
+        details: { match: scored.details, fixes: scored.fixes } as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  const applications = await prisma.application.findMany({
+    where: { userId, cvFileId: cv.id, matchScore: { not: null } },
+  });
+  for (const application of applications) {
+    const jobDescription = application.jobDescription?.trim() ?? "";
+    if (!jobDescription) continue;
+    const scored = scoreCvAgainstJob({
+      text: cv.extractedText,
+      experienceText,
+      overallScore: regular ? 0 : (cv.overallScore ?? 0),
+      jobDescription,
+      targetRole: application.role,
+      regular,
+    });
+    await prisma.application.updateMany({
+      where: { id: application.id, userId },
+      data: {
+        matchScore: scored.details.score,
+        matchDetails: scored.details as Prisma.InputJsonValue,
+        matchCheckedAt: new Date(),
+      },
+    });
+  }
+}
+
+export async function setCvType(userId: string, id: string, cvType: CvType) {
+  const existing = await prisma.cvFile.findFirst({ where: { id, userId } });
+  if (!readOwnedCv(userId, existing) || !existing) {
+    return { ok: false as const, reason: "not_found" as const };
+  }
+  if (existing.cvType === cvType) {
+    const current = await getCv(userId, id);
+    if (!current) return { ok: false as const, reason: "not_found" as const };
+    return { ok: true as const, cv: current };
+  }
+  const stored = applyCvType(analyzeCvText(existing.extractedText), cvType);
+  const updated = await prisma.cvFile.updateMany({
+    where: { id, userId },
+    data: {
+      cvType,
+      sections: stored.sections,
+      issues: stored.issues,
+      overallScore: stored.overallScore,
+      overallDetails: stored.overallDetails ?? Prisma.DbNull,
+    },
+  });
+  if (updated.count !== 1) return { ok: false as const, reason: "not_found" as const };
+  const row = await prisma.cvFile.findFirst({ where: { id, userId } });
+  if (!readOwnedCv(userId, row) || !row) return { ok: false as const, reason: "not_found" as const };
+  await rescoreCv(userId, row);
+  const cv = await getCv(userId, id);
+  if (!cv) return { ok: false as const, reason: "not_found" as const };
+  return { ok: true as const, cv };
 }
 
 export async function renameCv(userId: string, id: string, name: string) {

@@ -23,6 +23,11 @@ enum SalaryPeriod {
   YEAR
 }
 
+enum CvType {
+  TECH
+  REGULAR
+}
+
 model User {
   id            String         @id @default(cuid())
   email         String         @unique
@@ -112,6 +117,7 @@ model CvFile {
   issues           Json
   overallScore     Int?
   overallDetails   Json?
+  cvType           CvType        @default(TECH)
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
   applications     Application[]
