@@ -14,6 +14,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { ExternalLink } from "lucide-react";
+import { MatchBadge } from "@/components/applications/match-badge";
 import { formatDate, formatSalary } from "@/lib/format";
 import { STAGE_META } from "@/lib/stages";
 import { STAGES, type ApplicationDTO, type Stage } from "@/lib/types";
@@ -197,7 +198,10 @@ function CardBody({
     >
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold leading-5">{application.company}</h3>
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold leading-5">{application.company}</h3>
+            <MatchBadge score={application.matchScore} />
+          </div>
           <p className="text-sm text-muted-foreground">{application.role}</p>
         </div>
         {application.jobUrl && (

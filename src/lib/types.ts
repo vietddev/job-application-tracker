@@ -1,3 +1,5 @@
+import type { MatchDetails } from "@/lib/ats/score";
+
 export const STAGES = [
   "WISHLIST",
   "APPLIED",
@@ -24,6 +26,11 @@ export type ApplicationDTO = {
   salaryMax: number | null;
   notes: string;
   stage: Stage;
+  jobDescription: string | null;
+  resumeId: string | null;
+  matchScore: number | null;
+  matchDetails: MatchDetails | null;
+  matchCheckedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };

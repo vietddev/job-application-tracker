@@ -10,6 +10,7 @@ export const EXPORT_HEADERS = [
   "Salary range",
   "Stage",
   "Notes",
+  "Estimated fit",
   "Created",
   "Updated",
 ] as const;
@@ -23,6 +24,7 @@ export type CsvApplication = {
   salaryMax: number | null;
   notes: string;
   stage: Stage;
+  matchScore?: number | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -60,6 +62,7 @@ export function applicationToCsvRow(application: CsvApplication) {
     formatExportSalary(application.salaryMin, application.salaryMax),
     STAGE_META[application.stage].label,
     application.notes,
+    application.matchScore == null ? "" : String(application.matchScore),
     application.createdAt,
     application.updatedAt,
   ];

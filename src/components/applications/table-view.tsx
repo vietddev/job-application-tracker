@@ -11,12 +11,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { MatchBadge } from "@/components/applications/match-badge";
 import { formatDate, formatSalary } from "@/lib/format";
 import { STAGE_META } from "@/lib/stages";
 import { STAGES, type ApplicationDTO } from "@/lib/types";
 import { cn } from "cn";
 
-type SortKey = "company" | "role" | "stage" | "dateApplied" | "salary";
+type SortKey = "company" | "role" | "stage" | "match" | "dateApplied" | "salary";
 
 export function TableView({
   applications,
@@ -32,7 +33,16 @@ export function TableView({
 
   const sorted = useMemo(() => {
     const copy = [...applications];
-    copy.sort((a, b) => compare(a, b, sortKey) * (direction === "asc" ? 1 : -1));
+    const sign = direction === "asc" ? 1 : -1;
+    copy.sort((a, b) => {
+      if (sortKey === "match") {
+        if (a.matchScore == null && b.matchScore == null) return 0;
+        if (a.matchScore == null) return 1;
+        if (b.matchScore == null) return -1;
+        return (a.matchScore - b.matchScore) * sign;
+      }
+      return compare(a, b, sortKey) * sign;
+    });
     return copy;
   }, [applications, sortKey, direction]);
 
@@ -42,7 +52,7 @@ export function TableView({
       return;
     }
     setSortKey(key);
-    setDirection(key === "dateApplied" || key === "salary" ? "desc" : "asc");
+    setDirection(key === "dateApplied" || key === "salary" || key === "match" ? "desc" : "asc");
   }
 
   if (applications.length === 0) {
@@ -62,6 +72,7 @@ export function TableView({
             <SortHead label="Company" active={sortKey === "company"} direction={direction} onClick={() => toggle("company")} />
             <SortHead label="Role" active={sortKey === "role"} direction={direction} onClick={() => toggle("role")} />
             <SortHead label="Stage" active={sortKey === "stage"} direction={direction} onClick={() => toggle("stage")} />
+            <SortHead label="Match" active={sortKey === "match"} direction={direction} onClick={() => toggle("match")} />
             <SortHead label="Applied" active={sortKey === "dateApplied"} direction={direction} onClick={() => toggle("dateApplied")} />
             <SortHead label="Salary" active={sortKey === "salary"} direction={direction} onClick={() => toggle("salary")} />
             <TableHead className="hidden lg:table-cell">Notes</TableHead>
@@ -78,6 +89,13 @@ export function TableView({
                 <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", STAGE_META[application.stage].badge)}>
                   {STAGE_META[application.stage].label}
                 </span>
+              </TableCell>
+              <TableCell>
+                {application.matchScore == null ? (
+                  <span className="text-muted-foreground">—</span>
+                ) : (
+                  <MatchBadge score={application.matchScore} />
+                )}
               </TableCell>
               <TableCell>{formatDate(application.dateApplied)}</TableCell>
               <TableCell>{formatSalary(application.salaryMin, application.salaryMax)}</TableCell>
@@ -144,5 +162,6 @@ function compare(a: ApplicationDTO, b: ApplicationDTO, key: SortKey) {
   if (key === "company" || key === "role") return a[key].localeCompare(b[key]);
   if (key === "dateApplied") return a.dateApplied.localeCompare(b.dateApplied);
   if (key === "stage") return STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage);
+  if (key === "match") return (a.matchScore ?? -1) - (b.matchScore ?? -1);
   return (a.salaryMin ?? a.salaryMax ?? -1) - (b.salaryMin ?? b.salaryMax ?? -1);
 }

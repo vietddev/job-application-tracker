@@ -17,17 +17,20 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { STAGE_META } from "@/lib/stages";
+import type { ResumeSummary } from "@/lib/resumes";
 import type { ApplicationDTO, Stage, ViewMode } from "@/lib/types";
 import { cn } from "cn";
 
 export function ApplicationsClient({
   applications,
+  resumes,
   view,
   filtered,
   exportHref,
   exportAllHref,
 }: {
   applications: ApplicationDTO[];
+  resumes: ResumeSummary[];
   view: ViewMode;
   filtered: boolean;
   exportHref: string;
@@ -148,10 +151,15 @@ export function ApplicationsClient({
         open={dialogOpen}
         formKey={formKey}
         application={editing}
+        resumes={resumes}
         onOpenChange={setDialogOpen}
         onSaved={() => {
           toast.success(editing ? "Application updated" : "Application added");
           router.refresh();
+        }}
+        onUpdated={(application) => {
+          setItems((current) => current.map((item) => (item.id === application.id ? application : item)));
+          setEditing(application);
         }}
         onDelete={setPendingDelete}
       />

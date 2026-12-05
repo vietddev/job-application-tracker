@@ -1,10 +1,12 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
+import { parseMatchDetails } from "@/lib/ats/score";
 import { salaryOverlaps } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
+import { ResumeAccessError, authorizeResumeLink } from "@/lib/resume/access";
 import type { ApplicationDTO, Filters, Stage } from "@/lib/types";
 import { parseISODate, type ApplicationInput } from "@/lib/validators";
 
-function toDTO(row: {
+type ApplicationRow = {
   id: string;
   company: string;
   role: string;
@@ -14,9 +16,16 @@ function toDTO(row: {
   salaryMax: number | null;
   notes: string;
   stage: Stage;
+  jobDescription: string | null;
+  resumeId: string | null;
+  matchScore: number | null;
+  matchDetails: Prisma.JsonValue;
+  matchCheckedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-}): ApplicationDTO {
+};
+
+export function toApplicationDTO(row: ApplicationRow): ApplicationDTO {
   return {
     id: row.id,
     company: row.company,
@@ -27,9 +36,34 @@ function toDTO(row: {
     salaryMax: row.salaryMax,
     notes: row.notes,
     stage: row.stage,
+    jobDescription: row.jobDescription,
+    resumeId: row.resumeId,
+    matchScore: row.matchScore,
+    matchDetails: parseMatchDetails(row.matchDetails),
+    matchCheckedAt: row.matchCheckedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+function toDTO(row: ApplicationRow) {
+  return toApplicationDTO(row);
+}
+
+export type ApplicationExtras = {
+  jobDescription: string;
+  resumeId: string | null;
+};
+
+async function resolveResumeLink(userId: string, resumeId: string | null) {
+  if (resumeId == null || resumeId === "") return null;
+  const resume = await prisma.resume.findFirst({
+    where: { id: resumeId, userId },
+    select: { id: true, userId: true },
+  });
+  const decision = authorizeResumeLink(userId, resumeId, resume);
+  if (!decision.ok) throw new ResumeAccessError();
+  return decision.resumeId;
 }
 
 function filterNumbers(filters: Filters) {
@@ -82,9 +116,14 @@ export async function listApplications(userId: string, filters: Filters) {
     .map(toDTO);
 }
 
-export async function createApplication(userId: string, input: ApplicationInput) {
+export async function createApplication(
+  userId: string,
+  input: ApplicationInput,
+  extras?: ApplicationExtras,
+) {
   const dateApplied = parseISODate(input.dateApplied);
   if (!dateApplied) throw new Error("Invalid date");
+  const link = extras ? await resolveResumeLink(userId, extras.resumeId) : null;
 
   const row = await prisma.application.create({
     data: {
@@ -97,6 +136,8 @@ export async function createApplication(userId: string, input: ApplicationInput)
       salaryMax: input.salaryMax,
       notes: input.notes,
       stage: input.stage,
+      jobDescription: extras?.jobDescription.trim() ? extras.jobDescription.trim() : null,
+      resumeId: link,
     },
   });
   return toDTO(row);
@@ -110,24 +151,46 @@ export async function updateApplication(
   userId: string,
   id: string,
   input: ApplicationInput,
+  extras?: ApplicationExtras,
 ) {
   const dateApplied = parseISODate(input.dateApplied);
   if (!dateApplied) throw new Error("Invalid date");
 
+  const data: Prisma.ApplicationUncheckedUpdateManyInput = {
+    company: input.company,
+    role: input.role,
+    jobUrl: input.jobUrl,
+    dateApplied,
+    salaryMin: input.salaryMin,
+    salaryMax: input.salaryMax,
+    notes: input.notes,
+    stage: input.stage,
+  };
+
+  if (extras) {
+    const current = await owned(userId, id);
+    if (!current) return null;
+    const link = await resolveResumeLink(userId, extras.resumeId);
+    const jobDescription = extras.jobDescription.trim() ? extras.jobDescription.trim() : null;
+    data.jobDescription = jobDescription;
+    data.resumeId = link;
+    if ((current.jobDescription ?? null) !== jobDescription || (current.resumeId ?? null) !== link) {
+      data.matchScore = null;
+      data.matchDetails = Prisma.DbNull;
+      data.matchCheckedAt = null;
+    }
+  }
+
   const result = await prisma.application.updateMany({
     where: { id, userId },
-    data: {
-      company: input.company,
-      role: input.role,
-      jobUrl: input.jobUrl,
-      dateApplied,
-      salaryMin: input.salaryMin,
-      salaryMax: input.salaryMax,
-      notes: input.notes,
-      stage: input.stage,
-    },
+    data,
   });
   if (result.count !== 1) return null;
+  const row = await owned(userId, id);
+  return row ? toDTO(row) : null;
+}
+
+export async function getApplication(userId: string, id: string) {
   const row = await owned(userId, id);
   return row ? toDTO(row) : null;
 }

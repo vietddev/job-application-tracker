@@ -5,7 +5,8 @@ import {
   updateApplicationStage,
 } from "@/lib/applications";
 import { readJson, requireApiUser } from "@/lib/http";
-import { applicationSchema, stageSchema, zodMessage } from "@/lib/validators";
+import { ResumeAccessError } from "@/lib/resume/access";
+import { applicationFormSchema, stageSchema, zodMessage } from "@/lib/validators";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -34,15 +35,25 @@ export async function PATCH(request: Request, context: Context) {
     return NextResponse.json({ application });
   }
 
-  const parsed = applicationSchema.safeParse(body);
+  const parsed = applicationFormSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: zodMessage(parsed.error) }, { status: 400 });
   }
-  const application = await updateApplication(auth.user.id, id, parsed.data);
-  if (!application) {
-    return NextResponse.json({ error: "Application not found." }, { status: 404 });
+  try {
+    const application = await updateApplication(auth.user.id, id, parsed.data, {
+      jobDescription: parsed.data.jobDescription,
+      resumeId: parsed.data.resumeId,
+    });
+    if (!application) {
+      return NextResponse.json({ error: "Application not found." }, { status: 404 });
+    }
+    return NextResponse.json({ application });
+  } catch (error) {
+    if (error instanceof ResumeAccessError) {
+      return NextResponse.json({ error: "Resume not found." }, { status: 404 });
+    }
+    throw error;
   }
-  return NextResponse.json({ application });
 }
 
 export async function DELETE(_request: Request, context: Context) {

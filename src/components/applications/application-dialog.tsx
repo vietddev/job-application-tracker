@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
+import { MatchPanel } from "@/components/applications/match-panel";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,8 +23,11 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { todayInputValue } from "@/lib/format";
+import { applyBulletText } from "@/lib/resume/content";
 import { STAGE_META } from "@/lib/stages";
 import { STAGES, type ApplicationDTO, type Stage } from "@/lib/types";
+import type { MatchFix } from "@/lib/ats/score";
+import type { ResumeSummary } from "@/lib/resumes";
 
 type Draft = {
   company: string;
@@ -33,6 +38,8 @@ type Draft = {
   salaryMax: string;
   notes: string;
   stage: Stage;
+  jobDescription: string;
+  resumeId: string;
 };
 
 const stageItems = Object.fromEntries(STAGES.map((stage) => [stage, STAGE_META[stage].label]));
@@ -48,6 +55,8 @@ function fromApplication(application: ApplicationDTO | null): Draft {
       salaryMax: "",
       notes: "",
       stage: "WISHLIST",
+      jobDescription: "",
+      resumeId: "none",
     };
   }
   return {
@@ -59,6 +68,8 @@ function fromApplication(application: ApplicationDTO | null): Draft {
     salaryMax: application.salaryMax?.toString() ?? "",
     notes: application.notes,
     stage: application.stage,
+    jobDescription: application.jobDescription ?? "",
+    resumeId: application.resumeId ?? "none",
   };
 }
 
@@ -66,25 +77,31 @@ export function ApplicationDialog({
   open,
   formKey,
   application,
+  resumes,
   onOpenChange,
   onSaved,
+  onUpdated,
   onDelete,
 }: {
   open: boolean;
   formKey: number;
   application: ApplicationDTO | null;
+  resumes: ResumeSummary[];
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
+  onUpdated: (application: ApplicationDTO) => void;
   onDelete: (application: ApplicationDTO) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[min(92vh,920px)] overflow-y-auto sm:max-w-3xl">
         <ApplicationForm
           key={formKey}
           application={application}
+          resumes={resumes}
           onOpenChange={onOpenChange}
           onSaved={onSaved}
+          onUpdated={onUpdated}
           onDelete={onDelete}
         />
       </DialogContent>
@@ -94,28 +111,36 @@ export function ApplicationDialog({
 
 function ApplicationForm({
   application,
+  resumes,
   onOpenChange,
   onSaved,
+  onUpdated,
   onDelete,
 }: {
   application: ApplicationDTO | null;
+  resumes: ResumeSummary[];
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
+  onUpdated: (application: ApplicationDTO) => void;
   onDelete: (application: ApplicationDTO) => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => fromApplication(application));
+  const [live, setLive] = useState(application);
+  const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [matching, setMatching] = useState(false);
+  const resumeItems = {
+    none: "No resume",
+    ...Object.fromEntries(resumes.map((resume) => [resume.id, resume.name])),
+  };
 
   function update<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
   }
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    setPending(true);
-    setError(null);
-    const payload = {
+  function payload() {
+    return {
       company: draft.company,
       role: draft.role,
       jobUrl: draft.jobUrl,
@@ -124,23 +149,88 @@ function ApplicationForm({
       salaryMax: draft.salaryMax === "" ? null : Number(draft.salaryMax),
       notes: draft.notes,
       stage: draft.stage,
+      jobDescription: draft.jobDescription,
+      resumeId: draft.resumeId === "none" ? null : draft.resumeId,
     };
-    const response = await fetch(
-      application ? `/api/applications/${application.id}` : "/api/applications",
-      {
-        method: application ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      },
-    );
-    const data = (await response.json().catch(() => null)) as { error?: string } | null;
-    setPending(false);
-    if (!response.ok) {
+  }
+
+  async function persist() {
+    const response = await fetch(application ? `/api/applications/${application.id}` : "/api/applications", {
+      method: application ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload()),
+    });
+    const data = (await response.json().catch(() => null)) as {
+      error?: string;
+      application?: ApplicationDTO;
+    } | null;
+    if (!response.ok || !data?.application) {
       setError(data?.error ?? "Couldn't save that application.");
-      return;
+      return null;
     }
+    setLive(data.application);
+    onUpdated(data.application);
+    return data.application;
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    const saved = await persist();
+    setPending(false);
+    if (!saved) return;
     onSaved();
     onOpenChange(false);
+  }
+
+  async function checkMatch() {
+    if (!application) return;
+    setMatching(true);
+    setError(null);
+    const saved = await persist();
+    if (!saved) {
+      setMatching(false);
+      return;
+    }
+    const response = await fetch(`/api/applications/${saved.id}/match`, { method: "POST" });
+    const data = (await response.json().catch(() => null)) as {
+      error?: string;
+      application?: ApplicationDTO;
+      note?: string | null;
+    } | null;
+    setMatching(false);
+    if (!response.ok || !data?.application) {
+      setError(data?.error ?? "Couldn't check match.");
+      return;
+    }
+    setLive(data.application);
+    setNote(data.note ?? null);
+    onUpdated(data.application);
+  }
+
+  async function applyRewrite(fix: MatchFix, text: string) {
+    if (!live?.resumeId || !fix.target) return;
+    const loaded = await fetch(`/api/resumes/${live.resumeId}`);
+    const body = (await loaded.json().catch(() => null)) as {
+      resume?: { content: Parameters<typeof applyBulletText>[0] };
+      error?: string;
+    } | null;
+    if (!loaded.ok || !body?.resume) {
+      toast.error(body?.error ?? "Couldn't update that resume.");
+      return;
+    }
+    const content = applyBulletText(body.resume.content, fix.target, text);
+    const saved = await fetch(`/api/resumes/${live.resumeId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    });
+    if (!saved.ok) {
+      toast.error("Couldn't update that resume.");
+      return;
+    }
+    toast.success("Bullet updated on the resume");
   }
 
   return (
@@ -235,12 +325,57 @@ function ApplicationForm({
         <Field label="Notes" htmlFor="notes">
           <Textarea
             id="notes"
-            rows={4}
+            rows={3}
             value={draft.notes}
             onChange={(event) => update("notes", event.target.value)}
             placeholder="Recruiter name, interview loop, follow-up date…"
           />
         </Field>
+        <Field label="Job description" htmlFor="jobDescription">
+          <Textarea
+            id="jobDescription"
+            rows={6}
+            value={draft.jobDescription}
+            onChange={(event) => update("jobDescription", event.target.value)}
+            placeholder="Paste the posting. Harbor uses it only to estimate fit."
+          />
+        </Field>
+        <Field label="Resume" htmlFor="dialog-resume">
+          <Select
+            items={resumeItems}
+            value={draft.resumeId}
+            onValueChange={(value) => {
+              if (value) update("resumeId", value);
+            }}
+          >
+            <SelectTrigger id="dialog-resume" className="w-full">
+              <SelectValue placeholder="No resume" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">No resume</SelectItem>
+              {resumes.map((resume) => (
+                <SelectItem key={resume.id} value={resume.id}>
+                  {resume.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        {live ? (
+          <MatchPanel
+            application={live}
+            details={live.matchDetails}
+            checkedAt={live.matchCheckedAt}
+            note={note}
+            pending={matching}
+            onCheck={() => void checkMatch()}
+            onRewriteApplied={applyRewrite}
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Save the application first, then you can score it against a resume.
+          </p>
+        )}
         {error && (
           <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
             {error}
