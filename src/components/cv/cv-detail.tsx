@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { RewritePicker } from "@/components/cv/rewrite-picker";
+import { JdScorePanel } from "@/components/cv/jd-score-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -112,6 +112,8 @@ export function CvDetail({ cv }: { cv: CvFileDTO }) {
         </div>
         <OverallCheck details={details} score={cv.overallScore} />
       </div>
+
+      <JdScorePanel cvs={[{ id: cv.id, name: cv.name }]} />
 
       <AlertDialog open={renaming} onOpenChange={setRenaming}>
         <AlertDialogContent>
@@ -252,12 +254,7 @@ function OverallCheck({ details, score }: { details: OverallDetails | null; scor
                   <li key={fix.id} className="rounded-lg bg-muted/40 p-2.5 ring-1 ring-foreground/10">
                     <p className="text-sm font-medium">{fix.title}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">{fix.detail}</p>
-                    {fix.bulletText && <p className="mt-2 text-sm">{fix.bulletText}</p>}
-                    {fix.canImprove && fix.bulletText ? (
-                      <div className="mt-2">
-                        <RewritePicker bullet={fix.bulletText} />
-                      </div>
-                    ) : null}
+                    {fix.bulletText ? <p className="mt-2 text-sm">{fix.bulletText}</p> : null}
                   </li>
                 ))}
               </ul>

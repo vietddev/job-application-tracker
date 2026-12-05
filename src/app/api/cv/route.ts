@@ -2,13 +2,14 @@ import { Prisma } from "@/generated/prisma/client";
 import { NextResponse } from "next/server";
 import { toApplicationDTO } from "@/lib/applications";
 import { createCvFromUpload } from "@/lib/cv/files";
-import { MAX_CV_BYTES } from "@/lib/cv/file";
+import { CV_TOO_LARGE_MESSAGE, MAX_CV_BYTES } from "@/lib/cv/limits";
 import { requireApiUser } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-const MAX_REQUEST_BYTES = 6 * 1024 * 1024;
+/** Just under Vercel's 4.5 MB function payload cap, above a 4 MB file plus multipart overhead. */
+const MAX_REQUEST_BYTES = Math.floor(4.5 * 1024 * 1024);
 
 function bodyTooLarge(error: unknown) {
   const message = error instanceof Error ? error.message.toLowerCase() : "";
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
 
   const declared = Number(request.headers.get("content-length") ?? "");
   if (Number.isFinite(declared) && declared > MAX_REQUEST_BYTES) {
-    return NextResponse.json({ error: "That file is larger than 5 MB." }, { status: 413 });
+    return NextResponse.json({ error: CV_TOO_LARGE_MESSAGE }, { status: 413 });
   }
 
   let form: FormData;
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
     form = await request.formData();
   } catch (error) {
     if (bodyTooLarge(error)) {
-      return NextResponse.json({ error: "That file is larger than 5 MB." }, { status: 413 });
+      return NextResponse.json({ error: CV_TOO_LARGE_MESSAGE }, { status: 413 });
     }
     return NextResponse.json({ error: "Upload a PDF or DOCX." }, { status: 400 });
   }
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Choose a PDF or DOCX." }, { status: 400 });
   }
   if (file.size > MAX_CV_BYTES) {
-    return NextResponse.json({ error: "That file is larger than 5 MB." }, { status: 413 });
+    return NextResponse.json({ error: CV_TOO_LARGE_MESSAGE }, { status: 413 });
   }
 
   const applicationIdValue = form.get("applicationId");

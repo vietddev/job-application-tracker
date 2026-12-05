@@ -7,6 +7,7 @@ import { analyzeCvText } from "@/lib/cv/analyze";
 import { authorizeCvLink, readOwnedCv } from "@/lib/cv/access";
 import { extractCv } from "@/lib/cv/extract";
 import { MAX_CV_BYTES, identifyCvUpload } from "@/lib/cv/file";
+import { CV_TOO_LARGE_MESSAGE, cvFileTooLarge, cvUploadErrorMessage } from "@/lib/cv/limits";
 import { hasOddCharacters } from "@/lib/cv/issues";
 import { MATCH_WEIGHTS, highlightMissing, scoreJobMatch } from "@/lib/cv/job-match";
 import { OVERALL_WEIGHTS, overallScoreFrom } from "@/lib/cv/overall";
@@ -51,15 +52,49 @@ describe("file type checks", () => {
     assert.equal(identifyCvUpload("notes.txt", fixture("text-cv.pdf")).ok, false);
   });
 
-  it("rejects an empty file and a file over 5 MB", () => {
+  it("rejects an empty file and a file over 4 MB", () => {
     assert.equal(identifyCvUpload("empty.pdf", new Uint8Array()).ok, false);
     const oversized = new Uint8Array(MAX_CV_BYTES + 1);
     oversized.set(fixture("text-cv.pdf").slice(0, 8));
     const result = identifyCvUpload("big.pdf", oversized);
     assert.equal(result.ok, false);
-    if (!result.ok) assert.match(result.error, /5 MB/);
+    if (!result.ok) assert.equal(result.error, CV_TOO_LARGE_MESSAGE);
+    assert.equal(cvFileTooLarge(MAX_CV_BYTES), false);
+    assert.equal(cvFileTooLarge(MAX_CV_BYTES + 1), true);
+    assert.equal(cvUploadErrorMessage(413, null, "Couldn't read that file."), CV_TOO_LARGE_MESSAGE);
+    assert.equal(
+      cvUploadErrorMessage(413, { error: "That file is larger than 4 MB." }, "Couldn't read that file."),
+      CV_TOO_LARGE_MESSAGE,
+    );
+    assert.equal(cvUploadErrorMessage(400, null, "Couldn't read that file."), "Couldn't read that file.");
+    assert.equal(cvUploadErrorMessage(500, { error: "Upload a PDF or DOCX." }, "fallback"), "Upload a PDF or DOCX.");
   });
 });
+
+function buildPdf(content: string) {
+  const stream = content.endsWith("\n") ? content : `${content}\n`;
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n",
+    `4 0 obj\n<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}endstream\nendobj\n`,
+    "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n",
+    "6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+  ];
+  let body = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const object of objects) {
+    offsets.push(Buffer.byteLength(body));
+    body += object;
+  }
+  const xref = Buffer.byteLength(body);
+  let table = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let index = 1; index <= objects.length; index += 1) {
+    table += `${String(offsets[index]).padStart(10, "0")} 00000 n \n`;
+  }
+  body += `${table}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Uint8Array.from(Buffer.from(body));
+}
 
 describe("extraction", () => {
   it("reads text and sections from a text PDF", async () => {
@@ -85,6 +120,32 @@ describe("extraction", () => {
     const analysis = analyzeCvText(extracted.document.text, { hasTable: extracted.document.hasTable });
     assert.equal(analysis.sections.summary.found, true);
     assert.equal(analysis.sections.projects.found, false);
+  });
+
+  it("keeps a larger-font name line whose glyphs sit on different baselines", async () => {
+    const bytes = buildPdf(`BT
+/F1 28 Tf
+1 0 0 1 72 750 Tm
+(Test) Tj
+1 0 0 1 160 740 Tm
+(Person) Tj
+/F2 11 Tf
+1 0 0 1 72 700 Tm
+(test@example.com) Tj
+1 0 0 1 72 682 Tm
+(Experience) Tj
+1 0 0 1 72 664 Tm
+(Product Designer, Northwind) Tj
+1 0 0 1 72 646 Tm
+(Designed a design system in Figma.) Tj
+ET
+`);
+    const extracted = await extractCv("large-name.pdf", bytes);
+    assert.equal(extracted.ok, true);
+    if (!extracted.ok) return;
+    assert.match(extracted.document.text, /Test Person/);
+    assert.match(extracted.document.text, /Experience/);
+    assert.ok(extracted.document.text.indexOf("Test Person") < extracted.document.text.indexOf("Experience"));
   });
 
   it("flags an image-only PDF as having no extractable text", async () => {

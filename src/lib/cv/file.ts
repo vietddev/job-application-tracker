@@ -1,4 +1,6 @@
-export const MAX_CV_BYTES = 5 * 1024 * 1024;
+import { CV_TOO_LARGE_MESSAGE, MAX_CV_BYTES } from "@/lib/cv/limits";
+
+export { CV_TOO_LARGE_MESSAGE, MAX_CV_BYTES };
 
 export const PDF_MIME = "application/pdf";
 export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -66,7 +68,7 @@ export function identifyCvUpload(
     return { ok: false, error: "That file is empty." };
   }
   if (bytes.byteLength > MAX_CV_BYTES) {
-    return { ok: false, error: "That file is larger than 5 MB." };
+    return { ok: false, error: CV_TOO_LARGE_MESSAGE };
   }
 
   const extension = fileExtension(filename);
@@ -82,6 +84,6 @@ export function identifyCvUpload(
 
   return {
     ok: false,
-    error: "Upload a PDF or DOCX up to 5 MB. Harbor checks the file contents, not just the name.",
+    error: "Upload a PDF or DOCX up to 4 MB. Harbor checks the file contents, not just the name.",
   };
 }

@@ -27,13 +27,13 @@ You need Node.js 20+ and PostgreSQL 14+.
    cp .env.example .env
    ```
 
-   `DATABASE_URL` is the only required variable. AI rewrites are optional. Example:
+   `DATABASE_URL` is the only required variable. Example:
 
    ```
    DATABASE_URL="postgresql://jobtracker:jobtracker@127.0.0.1:5432/jobtracker"
    ```
 
-   For bullet rewrites and AI keyword extraction locally, set `AI_GATEWAY_API_KEY`. `AI_MODEL` defaults to `openai/gpt-4o-mini`. `AI_DAILY_LIMIT` defaults to 30 calls per user per UTC day. Without a key, match still runs with a built-in keyword list and rewrites show “AI unavailable”.
+   CV checks and job matching use a built-in keyword list. They do not call a model.
 
 3. Install dependencies, apply migrations, and load demo data:
 
@@ -69,10 +69,11 @@ Log in as one, then the other, to confirm the lists never mix.
 - Switch between a Kanban board and a table. Drag a card to another column to change its stage. Sort the table by clicking a column header.
 - Filter both views by stage, company or role text, date applied, and an optional overlapping salary range.
 - Import a CSV from any spreadsheet. Harbor guesses the columns, lets you correct the mapping, and previews every row — including unreadable values and duplicates — before saving.
-- Upload a PDF or DOCX CV, up to 5 MB. Harbor reads the text on the server and stores that text, not the original file. You can keep more than one version, and rename or delete each one.
+- Upload a PDF or DOCX CV, up to 4 MB. Harbor reads the text on the server and stores that text, not the original file. You can keep more than one version, and rename or delete each one. A file over 4 MB is rejected in the browser before it is sent, because Vercel refuses request bodies over 4.5 MB.
 - Read what Harbor extracted, including contact, summary, experience, education, projects, and skills. A section that wasn't found is called out. Harbor also flags a scanned page, a likely multi-column layout, text in tables or odd characters, and missing standard headings.
-- Get an estimated CV check from 0 to 100 as soon as a file uploads. It weighs ATS readability (30%), bullet quality (30%), section completeness (20%), and length and clarity (20%). The most important fixes come first and point at specific lines. A weak bullet can be rewritten into 2–3 lines you copy. Where a number would help, a rewrite uses a placeholder such as `[X%]` instead of inventing a figure.
+- Get an estimated CV check from 0 to 100 as soon as a file uploads. It weighs ATS readability (30%), bullet quality (30%), section completeness (20%), and length and clarity (20%). The most important fixes come first and point at specific lines.
 - Paste a job description on an application, pick a CV version, and check an estimated fit from 0 to 100. It weighs keyword match (50%), experience relevance (30%), and the CV's overall quality (20%). Matched keywords and missing keywords are saved on the application, with the most repeated missing keywords highlighted. The latest score shows on the board and in the table. You can also upload a CV from the match panel.
+- On a CV, paste any job description — without creating an application — and get that same fit score. An optional job title and company are only labels. The result is not saved.
 - Switch between a near-black dark theme (the default) and the light theme. The choice is remembered on this browser.
 - Read dashboard stats: totals, counts per stage, applications over the last six months, response rate, and offer rate.
 
@@ -122,4 +123,4 @@ Harbor is a standard Next.js app plus Postgres.
 4. Do not run the seed against production unless you want the public demo accounts and their known password there.
 5. The session cookie is `Secure` when `NODE_ENV=production`, so the site must be served over HTTPS.
 
-On Vercel, the AI Gateway authenticates with OIDC, so `AI_GATEWAY_API_KEY` is not required there. Set `AI_MODEL` or `AI_DAILY_LIMIT` only if you want to override the defaults. Session tokens are random and stored only as hashes.
+Session tokens are random and stored only as hashes. CV upload stays at 4 MB so it fits under the platform request-body limit in `fra1`.

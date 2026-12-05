@@ -184,7 +184,7 @@ function CardBody({
       className={cn(
         "rounded-lg bg-card p-3 text-left shadow-sm ring-1 ring-foreground/10",
         overlay && "w-[16.5rem] rotate-1 shadow-lg",
-        onEdit && "cursor-grab active:cursor-grabbing",
+        onEdit && "cursor-pointer active:cursor-grabbing",
       )}
       onClick={() => onEdit?.(application)}
       onKeyDown={(event) => {

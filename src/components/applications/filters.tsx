@@ -12,7 +12,7 @@ import { STAGE_META } from "@/lib/stages";
 import { cn } from "cn";
 
 const selectClass =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+  "h-8 w-full cursor-pointer rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed";
 
 export function ApplicationFilters({
   filters,
@@ -144,7 +144,7 @@ export function ApplicationFilters({
             key={option}
             href={applicationsHref(filters, option)}
             className={cn(
-              "rounded-md px-3 py-1 text-sm font-medium capitalize",
+              "cursor-pointer rounded-md px-3 py-1 text-sm font-medium capitalize",
               view === option ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
             )}
             aria-current={view === option ? "page" : undefined}

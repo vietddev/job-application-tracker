@@ -55,6 +55,13 @@ export default function CvDetailLoading() {
           </div>
         </section>
       </div>
+
+      <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+        <h2 className="font-heading text-xl tracking-tight">Score against a job description</h2>
+        <Skeleton className="mt-2 h-4 w-full max-w-xl" />
+        <Skeleton className="mt-4 h-24 w-full rounded-lg" />
+        <Skeleton className="mt-3 h-8 w-24 rounded-lg" />
+      </section>
     </LoadingRegion>
   );
 }

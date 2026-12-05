@@ -14,7 +14,7 @@ export async function POST(_request: Request, context: Context) {
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
-    return NextResponse.json({ application: result.application, note: result.note });
+    return NextResponse.json({ application: result.application });
   } catch (error) {
     console.error("Match check failed:", error instanceof Error ? error.message : "unknown error");
     return NextResponse.json(

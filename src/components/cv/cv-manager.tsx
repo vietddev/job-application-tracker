@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { JdScorePanel } from "@/components/cv/jd-score-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { matchBadgeClass } from "@/lib/ats/score";
 import type { CvFileDTO, CvSummary } from "@/lib/cv/files";
+import { CV_TOO_LARGE_MESSAGE, cvFileTooLarge, cvUploadErrorMessage, readUploadJson } from "@/lib/cv/limits";
 import { cn } from "cn";
 
 const ACCEPT = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -29,14 +31,18 @@ export function CvManager({ cvs }: { cvs: CvSummary[] }) {
   const [busy, setBusy] = useState(false);
 
   async function upload(file: File) {
+    if (cvFileTooLarge(file.size)) {
+      toast.error(CV_TOO_LARGE_MESSAGE);
+      return;
+    }
     setUploading(true);
     const body = new FormData();
     body.set("file", file);
     const response = await fetch("/api/cv", { method: "POST", body });
-    const data = (await response.json().catch(() => null)) as { cv?: CvFileDTO; error?: string } | null;
+    const data = await readUploadJson<{ cv?: CvFileDTO; error?: string }>(response);
     setUploading(false);
     if (!response.ok || !data?.cv) {
-      toast.error(data?.error ?? "Couldn't read that file.");
+      toast.error(cvUploadErrorMessage(response.status, data, "Couldn't read that file."));
       return;
     }
     toast.success("CV checked");
@@ -92,14 +98,14 @@ export function CvManager({ cvs }: { cvs: CvSummary[] }) {
         <label htmlFor="cv-upload" className="text-sm font-medium">
           Upload a CV
         </label>
-        <p className="mt-1 text-xs text-muted-foreground">PDF or DOCX, up to 5 MB. A check runs as soon as it uploads.</p>
+        <p className="mt-1 text-xs text-muted-foreground">PDF or DOCX, up to 4 MB. A check runs as soon as it uploads.</p>
         <input
           id="cv-upload"
           name="file"
           type="file"
           accept={ACCEPT}
           disabled={uploading}
-          className="mt-3 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-primary-foreground"
+          className="mt-3 block w-full cursor-pointer text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-primary-foreground disabled:cursor-not-allowed"
           onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
@@ -108,6 +114,8 @@ export function CvManager({ cvs }: { cvs: CvSummary[] }) {
         />
         {uploading && <p className="mt-3 text-sm text-muted-foreground">Reading and checking…</p>}
       </form>
+
+      <JdScorePanel cvs={cvs.map((cv) => ({ id: cv.id, name: cv.name }))} />
 
       {cvs.length === 0 ? (
         <div className="rounded-xl bg-card px-6 py-16 text-center ring-1 ring-foreground/10">
@@ -142,7 +150,7 @@ export function CvManager({ cvs }: { cvs: CvSummary[] }) {
                 {new Date(cv.createdAt).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })}
               </p>
               <div className="mt-4 flex flex-wrap gap-1">
-                <Link href={`/cv/${cv.id}`} className="rounded-lg px-2.5 py-1.5 text-sm font-medium hover:bg-muted">
+                <Link href={`/cv/${cv.id}`} className="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm font-medium hover:bg-muted">
                   Open
                 </Link>
                 <Button
