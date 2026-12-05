@@ -10,16 +10,8 @@ import {
   updateApplicationStage,
 } from "../src/lib/applications";
 import { consumeAiCall } from "../src/lib/ai/rate-limit";
-import { ResumeAccessError } from "../src/lib/resume/access";
-import {
-  createResume,
-  deleteResume,
-  duplicateResume,
-  getResume,
-  getResumeForExport,
-  listResumes,
-  updateResume,
-} from "../src/lib/resumes";
+import { CvAccessError } from "../src/lib/cv/access";
+import { createCvFromText, deleteCv, getCv, listCvs, renameCv } from "../src/lib/cv/files";
 import { salaryOverlaps } from "../src/lib/filters";
 import { EMPTY_FILTERS } from "../src/lib/types";
 import { hashToken } from "../src/lib/tokens";
@@ -115,40 +107,52 @@ async function main() {
     assert.equal(still.stage, "APPLIED");
     assert.equal(still.notes, "private");
 
-    const createdA = await createResume(userA.id, "A resume");
-    const createdB = await createResume(userB.id, "B resume");
+    const cvText = "Maya Chen\nmaya@example.com\n\nSummary\nProduct designer.\n\nExperience\n- Designed a design system in Figma used by 4 squads.\n";
+    const createdA = await createCvFromText(userA.id, {
+      name: "A CV",
+      originalFilename: "a.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: cvText.length,
+      text: cvText,
+    });
+    const createdB = await createCvFromText(userB.id, {
+      name: "B CV",
+      originalFilename: "b.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: cvText.length,
+      text: cvText,
+    });
     assert.equal(createdA.ok && createdB.ok, true);
-    if (!createdA.ok || !createdB.ok) throw new Error("resume seed failed");
+    if (!createdA.ok || !createdB.ok) throw new Error("cv seed failed");
 
-    assert.equal(await getResume(userB.id, createdA.resume.id), null);
-    assert.equal(await getResumeForExport(userB.id, createdA.resume.id), null);
-    assert.equal((await updateResume(userB.id, createdA.resume.id, { name: "Stolen" })).ok, false);
-    assert.equal(await deleteResume(userB.id, createdA.resume.id), false);
-    assert.equal(await duplicateResume(userB.id, createdA.resume.id), null);
+    assert.equal(await getCv(userB.id, createdA.cv.id), null);
+    assert.equal((await renameCv(userB.id, createdA.cv.id, "Stolen")).ok, false);
+    assert.equal(await deleteCv(userB.id, createdA.cv.id), false);
     assert.deepEqual(
-      (await listResumes(userB.id)).map((resume) => resume.name),
-      ["B resume"],
+      (await listCvs(userB.id)).map((cv) => cv.name),
+      ["B CV"],
     );
-    assert.equal((await getResume(userA.id, createdA.resume.id))?.name, "A resume");
-    assert.equal((await getResumeForExport(userA.id, createdA.resume.id))?.name, "A resume");
+    assert.equal((await getCv(userA.id, createdA.cv.id))?.name, "A CV");
+    assert.equal((await renameCv(userA.id, createdA.cv.id, "A CV renamed")).ok, true);
+    assert.equal((await getCv(userA.id, createdA.cv.id))?.name, "A CV renamed");
 
     await assert.rejects(
       () =>
         updateApplication(userB.id, appB.id, sample("Only B"), {
           jobDescription: "Design systems and Figma",
-          resumeId: createdA.resume.id,
+          cvFileId: createdA.cv.id,
         }),
-      (error: unknown) => error instanceof ResumeAccessError,
+      (error: unknown) => error instanceof CvAccessError,
     );
     const unlinked = await prisma.application.findUnique({ where: { id: appB.id } });
-    assert.equal(unlinked?.resumeId, null);
+    assert.equal(unlinked?.cvFileId, null);
     assert.equal(unlinked?.jobDescription, null);
 
     const linked = await updateApplication(userA.id, appA.id, sample("Only A"), {
       jobDescription: "Product design and Figma",
-      resumeId: createdA.resume.id,
+      cvFileId: createdA.cv.id,
     });
-    assert.equal(linked?.resumeId, createdA.resume.id);
+    assert.equal(linked?.cvFileId, createdA.cv.id);
 
     const first = await consumeAiCall(userA.id, { limit: 2 });
     const second = await consumeAiCall(userA.id, { limit: 2 });

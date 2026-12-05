@@ -29,11 +29,9 @@ import {
   interpretSalaryFields,
   type SalaryPeriod,
 } from "@/lib/salary";
-import { applyBulletText } from "@/lib/resume/content";
 import { STAGE_META } from "@/lib/stages";
 import { STAGES, type ApplicationDTO, type Stage } from "@/lib/types";
-import type { MatchFix } from "@/lib/ats/score";
-import type { ResumeSummary } from "@/lib/resumes";
+import type { CvFileDTO, CvSummary } from "@/lib/cv/files";
 
 type Draft = {
   company: string;
@@ -46,7 +44,7 @@ type Draft = {
   notes: string;
   stage: Stage;
   jobDescription: string;
-  resumeId: string;
+  cvFileId: string;
 };
 
 const stageItems = Object.fromEntries(STAGES.map((stage) => [stage, STAGE_META[stage].label]));
@@ -70,7 +68,7 @@ function fromApplication(application: ApplicationDTO | null): Draft {
       notes: "",
       stage: "WISHLIST",
       jobDescription: "",
-      resumeId: "none",
+      cvFileId: "none",
     };
   }
   return {
@@ -84,7 +82,7 @@ function fromApplication(application: ApplicationDTO | null): Draft {
     notes: application.notes,
     stage: application.stage,
     jobDescription: application.jobDescription ?? "",
-    resumeId: application.resumeId ?? "none",
+    cvFileId: application.cvFileId ?? "none",
   };
 }
 
@@ -92,7 +90,7 @@ export function ApplicationDialog({
   open,
   formKey,
   application,
-  resumes,
+  cvs,
   onOpenChange,
   onSaved,
   onUpdated,
@@ -101,7 +99,7 @@ export function ApplicationDialog({
   open: boolean;
   formKey: number;
   application: ApplicationDTO | null;
-  resumes: ResumeSummary[];
+  cvs: CvSummary[];
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   onUpdated: (application: ApplicationDTO) => void;
@@ -113,7 +111,7 @@ export function ApplicationDialog({
         <ApplicationForm
           key={formKey}
           application={application}
-          resumes={resumes}
+          cvs={cvs}
           onOpenChange={onOpenChange}
           onSaved={onSaved}
           onUpdated={onUpdated}
@@ -126,14 +124,14 @@ export function ApplicationDialog({
 
 function ApplicationForm({
   application,
-  resumes,
+  cvs,
   onOpenChange,
   onSaved,
   onUpdated,
   onDelete,
 }: {
   application: ApplicationDTO | null;
-  resumes: ResumeSummary[];
+  cvs: CvSummary[];
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   onUpdated: (application: ApplicationDTO) => void;
@@ -145,6 +143,8 @@ function ApplicationForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [matching, setMatching] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [cvOptions, setCvOptions] = useState(cvs);
   const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState({ salaryMin: false, salaryMax: false });
   const salary = interpretSalaryFields(draft.salaryMin, draft.salaryMax);
@@ -157,11 +157,6 @@ function ApplicationForm({
     !salary.errors.salaryMin && !salary.errors.salaryMax && (salary.min != null || salary.max != null)
       ? formatSalary(salary.min, salary.max, draft.salaryPeriod)
       : null;
-  const resumeItems = {
-    none: "No resume",
-    ...Object.fromEntries(resumes.map((resume) => [resume.id, resume.name])),
-  };
-
   function update<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
   }
@@ -178,7 +173,7 @@ function ApplicationForm({
       notes: draft.notes,
       stage: draft.stage,
       jobDescription: draft.jobDescription,
-      resumeId: draft.resumeId === "none" ? null : draft.resumeId,
+      cvFileId: draft.cvFileId === "none" ? null : draft.cvFileId,
     };
   }
 
@@ -245,28 +240,31 @@ function ApplicationForm({
     onUpdated(data.application);
   }
 
-  async function applyRewrite(fix: MatchFix, text: string) {
-    if (!live?.resumeId || !fix.target) return;
-    const loaded = await fetch(`/api/resumes/${live.resumeId}`);
-    const body = (await loaded.json().catch(() => null)) as {
-      resume?: { content: Parameters<typeof applyBulletText>[0] };
+  async function uploadCv(file: File) {
+    if (!live) return;
+    setUploading(true);
+    setError(null);
+    const body = new FormData();
+    body.set("file", file);
+    body.set("applicationId", live.id);
+    const response = await fetch("/api/cv", { method: "POST", body });
+    const data = (await response.json().catch(() => null)) as {
       error?: string;
+      cv?: CvFileDTO;
+      application?: ApplicationDTO | null;
     } | null;
-    if (!loaded.ok || !body?.resume) {
-      toast.error(body?.error ?? "Couldn't update that resume.");
+    setUploading(false);
+    if (!response.ok || !data?.cv) {
+      setError(data?.error ?? "Couldn't read that file.");
       return;
     }
-    const content = applyBulletText(body.resume.content, fix.target, text);
-    const saved = await fetch(`/api/resumes/${live.resumeId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
-    });
-    if (!saved.ok) {
-      toast.error("Couldn't update that resume.");
-      return;
+    setCvOptions((current) => [data.cv!, ...current.filter((item) => item.id !== data.cv!.id)]);
+    update("cvFileId", data.cv.id);
+    if (data.application) {
+      setLive(data.application);
+      onUpdated(data.application);
     }
-    toast.success("Bullet updated on the resume");
+    toast.success("CV uploaded. The original file is not stored.");
   }
 
   return (
@@ -411,40 +409,23 @@ function ApplicationForm({
             placeholder="Paste the posting. Harbor uses it only to estimate fit."
           />
         </Field>
-        <Field label="Resume" htmlFor="dialog-resume">
-          <Select
-            items={resumeItems}
-            value={draft.resumeId}
-            onValueChange={(value) => {
-              if (value) update("resumeId", value);
-            }}
-          >
-            <SelectTrigger id="dialog-resume" className="w-full">
-              <SelectValue placeholder="No resume" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">No resume</SelectItem>
-              {resumes.map((resume) => (
-                <SelectItem key={resume.id} value={resume.id}>
-                  {resume.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
         {live ? (
           <MatchPanel
             application={live}
+            cvs={cvOptions}
+            selectedCvId={draft.cvFileId}
+            onCvChange={(cvFileId) => update("cvFileId", cvFileId)}
+            onUpload={uploadCv}
+            uploading={uploading}
             details={live.matchDetails}
             checkedAt={live.matchCheckedAt}
             note={note}
             pending={matching}
             onCheck={() => void checkMatch()}
-            onRewriteApplied={applyRewrite}
           />
         ) : (
           <p className="text-sm text-muted-foreground">
-            Save the application first, then you can score it against a resume.
+            Save the application first, then you can upload a CV and check it against the job description.
           </p>
         )}
         {error && (

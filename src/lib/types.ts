@@ -1,4 +1,4 @@
-import type { MatchDetails } from "@/lib/ats/score";
+import type { MatchDetails } from "@/lib/cv/job-match";
 import type { SalaryPeriod } from "@/lib/salary";
 
 export const STAGES = [
@@ -29,7 +29,7 @@ export type ApplicationDTO = {
   notes: string;
   stage: Stage;
   jobDescription: string | null;
-  resumeId: string | null;
+  cvFileId: string | null;
   matchScore: number | null;
   matchDetails: MatchDetails | null;
   matchCheckedAt: string | null;

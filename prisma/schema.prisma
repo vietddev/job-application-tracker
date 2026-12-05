@@ -33,6 +33,7 @@ model User {
   sessions      Session[]
   applications  Application[]
   resumes       Resume[]
+  cvFiles       CvFile[]
   aiUsages      AiUsage[]
   keywordCaches KeywordCache[]
 }
@@ -62,8 +63,12 @@ model Application {
   notes          String    @default("")
   stage          Stage     @default(WISHLIST)
   jobDescription String?   @db.Text
+  /// Deprecated. The builder resume link is unused. Matching uses cvFileId. Do not drop this column: existing rows keep it.
   resumeId       String?
+  /// Deprecated relation. The app no longer reads or writes Resume.
   resume         Resume?   @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  cvFileId       String?
+  cvFile         CvFile?   @relation(fields: [cvFileId], references: [id], onDelete: SetNull)
   matchScore     Int?
   matchDetails   Json?
   matchCheckedAt DateTime?
@@ -73,8 +78,10 @@ model Application {
   @@index([userId, stage])
   @@index([userId, dateApplied])
   @@index([resumeId])
+  @@index([cvFileId])
 }
 
+/// Deprecated structured resume from the from-scratch builder. The app no longer reads or writes this table. Do not drop it: existing rows stay.
 model Resume {
   id           String        @id @default(cuid())
   userId       String
@@ -84,6 +91,27 @@ model Resume {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   applications Application[]
+
+  @@index([userId])
+}
+
+/// Text read from an uploaded CV. The original file is not stored.
+model CvFile {
+  id               String        @id @default(cuid())
+  userId           String
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String
+  originalFilename String
+  mimeType         String
+  sizeBytes        Int
+  extractedText    String        @db.Text
+  sections         Json
+  issues           Json
+  overallScore     Int?
+  overallDetails   Json?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  applications     Application[]
 
   @@index([userId])
 }

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { rewriteBullet } from "@/lib/ai/rewrite";
-import { TRUTHFULNESS_NOTE, parseMatchDetails } from "@/lib/ats/score";
+import { TRUTHFULNESS_NOTE } from "@/lib/ats/score";
+import { parseMatchDetails } from "@/lib/cv/job-match";
 import { readJson, requireApiUser } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { zodMessage } from "@/lib/validators";

@@ -5,7 +5,7 @@ import {
   updateApplicationStage,
 } from "@/lib/applications";
 import { readJson, requireApiUser } from "@/lib/http";
-import { ResumeAccessError } from "@/lib/resume/access";
+import { CvAccessError } from "@/lib/cv/access";
 import { applicationFormSchema, stageSchema, zodMessage } from "@/lib/validators";
 
 type Context = { params: Promise<{ id: string }> };
@@ -42,15 +42,15 @@ export async function PATCH(request: Request, context: Context) {
   try {
     const application = await updateApplication(auth.user.id, id, parsed.data, {
       jobDescription: parsed.data.jobDescription,
-      resumeId: parsed.data.resumeId,
+      cvFileId: parsed.data.cvFileId,
     });
     if (!application) {
       return NextResponse.json({ error: "Application not found." }, { status: 404 });
     }
     return NextResponse.json({ application });
   } catch (error) {
-    if (error instanceof ResumeAccessError) {
-      return NextResponse.json({ error: "Resume not found." }, { status: 404 });
+    if (error instanceof CvAccessError) {
+      return NextResponse.json({ error: "CV not found." }, { status: 404 });
     }
     throw error;
   }

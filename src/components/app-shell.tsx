@@ -11,7 +11,7 @@ import type { PublicUser } from "@/lib/types";
 const links = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/applications", label: "Applications" },
-  { href: "/resumes", label: "Resumes" },
+  { href: "/cv", label: "CV" },
 ];
 
 export function AppShell({
