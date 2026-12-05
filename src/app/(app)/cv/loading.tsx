@@ -25,6 +25,8 @@ export default function CvLoading() {
         <h2 className="font-heading text-xl tracking-tight">Score against a job description</h2>
         <Skeleton className="mt-2 h-4 w-full max-w-xl" />
         <Skeleton className="mt-4 h-24 w-full rounded-lg" />
+        <h3 className="mt-4 border-t border-border pt-4 font-heading text-lg tracking-tight">Saved job checks</h3>
+        <Skeleton className="mt-3 h-12 w-full rounded-lg" />
       </section>
 
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

@@ -1,6 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import { NextResponse } from "next/server";
 import { toApplicationDTO } from "@/lib/applications";
+import { chosenCvType } from "@/lib/cv/cv-type";
 import { createCvFromUpload } from "@/lib/cv/files";
 import { CV_TOO_LARGE_MESSAGE, MAX_CV_BYTES } from "@/lib/cv/limits";
 import { requireApiUser } from "@/lib/http";
@@ -56,11 +57,13 @@ export async function POST(request: Request) {
   }
 
   const nameValue = form.get("name");
+  const typeValue = form.get("cvType");
   const bytes = new Uint8Array(await file.arrayBuffer());
   const created = await createCvFromUpload(auth.user.id, {
     filename: file.name || "cv",
     bytes,
     name: typeof nameValue === "string" ? nameValue : undefined,
+    cvType: chosenCvType(typeof typeValue === "string" ? typeValue : null),
   });
   if (!created.ok) {
     return NextResponse.json({ error: created.error }, { status: 400 });

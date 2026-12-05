@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCv } from "@/lib/cv/files";
+import { createJobCheck } from "@/lib/cv/job-checks";
 import { jdScoreFromCv } from "@/lib/cv/score-jd";
 import { readJson, requireApiUser } from "@/lib/http";
 
@@ -16,10 +17,23 @@ export async function POST(request: Request, context: Context) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
 
+  const check = await createJobCheck(auth.user.id, id, {
+    jobTitle: result.role,
+    company: result.company,
+    jobDescription: result.jobDescription,
+    score: result.details.score,
+    details: result.details,
+    fixes: result.fixes,
+  });
+  if (!check) {
+    return NextResponse.json({ error: "CV not found." }, { status: 404 });
+  }
+
   return NextResponse.json({
     details: result.details,
     fixes: result.fixes,
     role: result.role,
     company: result.company,
+    check,
   });
 }

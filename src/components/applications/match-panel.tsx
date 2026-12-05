@@ -51,6 +51,8 @@ export function MatchPanel({
     ...Object.fromEntries(cvs.map((cv) => [cv.id, cv.name])),
   };
   const legacyScore = application.matchScore != null && !details;
+  const regular = cvs.find((cv) => cv.id === selectedCvId)?.cvType === "REGULAR";
+  const rows = regular ? BREAKDOWN.filter((item) => item.key !== "quality") : BREAKDOWN;
 
   return (
     <section className="rounded-xl bg-muted/40 p-3 ring-1 ring-foreground/10">
@@ -133,12 +135,12 @@ export function MatchPanel({
           </div>
 
           <ul className="space-y-2">
-            {BREAKDOWN.map((item) => (
+            {rows.map((item) => (
               <li key={item.key}>
                 <div className="flex justify-between text-xs">
                   <span>
                     {item.label}
-                    <span className="text-muted-foreground"> · {MATCH_WEIGHTS[item.key]}%</span>
+                    {regular ? null : <span className="text-muted-foreground"> · {MATCH_WEIGHTS[item.key]}%</span>}
                   </span>
                   <span className="tabular-nums">{details.breakdown[item.key]}</span>
                 </div>

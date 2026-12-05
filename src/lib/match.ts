@@ -30,12 +30,14 @@ export async function checkApplicationMatch(userId: string, applicationId: strin
   }
 
   const sections = parseSections(cv.sections);
+  const regular = cv.cvType === "REGULAR";
   const scored = scoreCvAgainstJob({
     text: cv.extractedText,
     experienceText: sections?.experience.text ?? "",
-    overallScore: cv.overallScore ?? 0,
+    overallScore: regular ? 0 : (cv.overallScore ?? 0),
     jobDescription,
     targetRole: application.role,
+    regular,
   });
   const details = scored.details;
 
