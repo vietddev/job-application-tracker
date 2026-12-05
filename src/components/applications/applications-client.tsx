@@ -1,0 +1,166 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { ApplicationDialog } from "@/components/applications/application-dialog";
+import { Board } from "@/components/applications/board";
+import { TableView } from "@/components/applications/table-view";
+import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { STAGE_META } from "@/lib/stages";
+import type { ApplicationDTO, Stage, ViewMode } from "@/lib/types";
+
+export function ApplicationsClient({
+  applications,
+  view,
+  filtered,
+}: {
+  applications: ApplicationDTO[];
+  view: ViewMode;
+  filtered: boolean;
+}) {
+  const router = useRouter();
+  const [items, setItems] = useState(applications);
+  const [source, setSource] = useState(applications);
+  const [editing, setEditing] = useState<ApplicationDTO | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [formKey, setFormKey] = useState(0);
+  const [pendingDelete, setPendingDelete] = useState<ApplicationDTO | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  if (source !== applications) {
+    setSource(applications);
+    setItems(applications);
+  }
+
+  function openCreate() {
+    setEditing(null);
+    setFormKey((key) => key + 1);
+    setDialogOpen(true);
+  }
+
+  function openEdit(application: ApplicationDTO) {
+    setEditing(application);
+    setFormKey((key) => key + 1);
+    setDialogOpen(true);
+  }
+
+  async function move(id: string, stage: Stage) {
+    const previous = items;
+    setItems((current) => current.map((item) => (item.id === id ? { ...item, stage } : item)));
+    const response = await fetch(`/api/applications/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stage }),
+    });
+    if (!response.ok) {
+      setItems(previous);
+      toast.error("Couldn't move that application.");
+      return;
+    }
+    toast.success(`Moved to ${STAGE_META[stage].label}`);
+    router.refresh();
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    const response = await fetch(`/api/applications/${pendingDelete.id}`, { method: "DELETE" });
+    setDeleting(false);
+    if (!response.ok) {
+      toast.error("Couldn't delete that application.");
+      return;
+    }
+    setPendingDelete(null);
+    toast.success("Application deleted");
+    router.refresh();
+  }
+
+  return (
+    <>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-heading text-3xl tracking-tight">Applications</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {items.length === 0
+              ? filtered
+                ? "Nothing matches these filters."
+                : "Add the first role you're tracking."
+              : view === "board"
+                ? `${items.length} ${items.length === 1 ? "role" : "roles"}. Drag a card into another column to change its stage.`
+                : `${items.length} ${items.length === 1 ? "role" : "roles"}. Click a column header to sort.`}
+          </p>
+        </div>
+        <Button type="button" onClick={openCreate}>
+          New application
+        </Button>
+      </div>
+
+      {view === "board" ? (
+        items.length === 0 ? (
+          <Empty onCreate={openCreate} filtered={filtered} />
+        ) : (
+          <Board applications={items} onEdit={openEdit} onMove={move} />
+        )
+      ) : (
+        <TableView applications={items} onEdit={openEdit} onDelete={setPendingDelete} />
+      )}
+
+      <ApplicationDialog
+        open={dialogOpen}
+        formKey={formKey}
+        application={editing}
+        onOpenChange={setDialogOpen}
+        onSaved={() => {
+          toast.success(editing ? "Application updated" : "Application added");
+          router.refresh();
+        }}
+        onDelete={setPendingDelete}
+      />
+
+      <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => !open && setPendingDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this application?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete
+                ? `${pendingDelete.role} at ${pendingDelete.company} will be removed from your tracker.`
+                : "This application will be removed."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button type="button" variant="outline" onClick={() => setPendingDelete(null)}>
+              Cancel
+            </Button>
+            <Button type="button" variant="destructive" disabled={deleting} onClick={confirmDelete}>
+              {deleting ? "Deleting…" : "Delete"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+function Empty({ onCreate, filtered }: { onCreate: () => void; filtered?: boolean }) {
+  return (
+    <div className="rounded-xl bg-card px-6 py-16 text-center ring-1 ring-foreground/10">
+      <p className="font-heading text-2xl tracking-tight">
+        {filtered ? "No roles in this view" : "Your board is empty"}
+      </p>
+      <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+        Add a company and role, then drag it from Wishlist to Applied when you send the application.
+      </p>
+      <Button type="button" className="mt-5" onClick={onCreate}>
+        Add an application
+      </Button>
+    </div>
+  );
+}
