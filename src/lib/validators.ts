@@ -1,19 +1,28 @@
 import { z } from "zod";
 import { STAGES } from "@/lib/types";
 
-export const signupSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(80, "Name is too long"),
-  email: z
-    .string()
-    .trim()
-    .max(255)
-    .email("Enter a valid email")
-    .transform((value) => value.toLowerCase()),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .max(200, "Password is too long"),
-});
+export const signupSchema = z
+  .object({
+    name: z.string().trim().min(1, "Name is required").max(80, "Name is too long"),
+    email: z
+      .string()
+      .trim()
+      .max(255)
+      .email("Enter a valid email")
+      .transform((value) => value.toLowerCase()),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters")
+      .max(200, "Password is too long"),
+    confirmPassword: z
+      .string("Confirm your password")
+      .min(1, "Confirm your password")
+      .max(200, "Password is too long"),
+  })
+  .refine((value) => value.password === value.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  });
 
 export const loginSchema = z.object({
   email: z

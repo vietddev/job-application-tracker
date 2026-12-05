@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Anchor } from "lucide-react";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +22,8 @@ export function AuthForm({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -28,13 +31,23 @@ export function AuthForm({
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!isLogin) {
+      if (!confirmPassword) {
+        setConfirmError("Confirm your password");
+        return;
+      }
+      if (password !== confirmPassword) {
+        setConfirmError("Passwords do not match");
+        return;
+      }
+    }
     setPending(true);
     setError(null);
     const response = await fetch(isLogin ? "/api/auth/login" : "/api/auth/signup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
-        isLogin ? { email, password } : { name, email, password },
+        isLogin ? { email, password } : { name, email, password, confirmPassword },
       ),
     });
     const data = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -67,7 +80,10 @@ export function AuthForm({
         </div>
         <p className="text-xs text-white/60">Your applications stay private to your account.</p>
       </aside>
-      <div className="flex items-center justify-center px-4 py-10 sm:px-8">
+      <div className="relative flex items-center justify-center px-4 py-10 sm:px-8">
+        <div className="absolute top-4 right-4">
+          <ThemeToggle />
+        </div>
         <div className="w-full max-w-md">
           <div className="mb-8 flex items-center gap-2 lg:hidden">
             <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
@@ -119,7 +135,11 @@ export function AuthForm({
                 type="password"
                 autoComplete={isLogin ? "current-password" : "new-password"}
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setPassword(next);
+                  if (confirmError && next === confirmPassword) setConfirmError(null);
+                }}
                 className="h-10"
                 minLength={isLogin ? undefined : 8}
                 required
@@ -128,6 +148,36 @@ export function AuthForm({
                 <p className="text-xs text-muted-foreground">At least 8 characters.</p>
               )}
             </div>
+            {!isLogin && (
+              <div className="space-y-2">
+                <Label htmlFor="confirmPassword">Confirm password</Label>
+                <Input
+                  id="confirmPassword"
+                  name="confirmPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setConfirmPassword(next);
+                    if (confirmError && next === password) setConfirmError(null);
+                  }}
+                  onBlur={() => {
+                    if (!confirmPassword || confirmPassword === password) return;
+                    setConfirmError("Passwords do not match");
+                  }}
+                  className="h-10"
+                  aria-invalid={confirmError ? true : undefined}
+                  aria-describedby={confirmError ? "confirm-password-error" : undefined}
+                  required
+                />
+                {confirmError && (
+                  <p id="confirm-password-error" className="text-sm text-destructive" role="alert">
+                    {confirmError}
+                  </p>
+                )}
+              </div>
+            )}
             {error && (
               <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
                 {error}
