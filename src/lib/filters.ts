@@ -82,7 +82,7 @@ export function hasActiveFilters(filters: Filters) {
   );
 }
 
-export function applicationsHref(filters: Filters, view: ViewMode) {
+function filterSearchParams(filters: Filters) {
   const params = new URLSearchParams();
   if (filters.q) params.set("q", filters.q);
   if (filters.stage) params.set("stage", filters.stage);
@@ -90,9 +90,20 @@ export function applicationsHref(filters: Filters, view: ViewMode) {
   if (filters.to) params.set("to", filters.to);
   if (filters.salaryMin) params.set("salaryMin", filters.salaryMin);
   if (filters.salaryMax) params.set("salaryMax", filters.salaryMax);
+  return params;
+}
+
+export function applicationsHref(filters: Filters, view: ViewMode) {
+  const params = filterSearchParams(filters);
   if (view === "table") params.set("view", "table");
   const query = params.toString();
   return query ? `/applications?${query}` : "/applications";
+}
+
+/** Download URL for the same filter set the applications page is showing. */
+export function exportApplicationsHref(filters: Filters) {
+  const query = filterSearchParams(filters).toString();
+  return query ? `/api/applications/export?${query}` : "/api/applications/export";
 }
 
 export function filtersAreEmpty(filters: Filters) {

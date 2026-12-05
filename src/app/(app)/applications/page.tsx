@@ -3,7 +3,8 @@ import { ApplicationFilters } from "@/components/applications/filters";
 import { ApplicationsClient } from "@/components/applications/applications-client";
 import { listApplications } from "@/lib/applications";
 import { getCurrentUser } from "@/lib/auth";
-import { hasActiveFilters, parseFilters, parseView } from "@/lib/filters";
+import { exportApplicationsHref, hasActiveFilters, parseFilters, parseView } from "@/lib/filters";
+import { EMPTY_FILTERS } from "@/lib/types";
 import { redirect } from "next/navigation";
 
 export const metadata: Metadata = { title: "Applications" };
@@ -28,6 +29,8 @@ export default async function ApplicationsPage({
         applications={applications}
         view={view}
         filtered={hasActiveFilters(filters)}
+        exportHref={exportApplicationsHref(filters)}
+        exportAllHref={exportApplicationsHref(EMPTY_FILTERS)}
       />
     </div>
   );
