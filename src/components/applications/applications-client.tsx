@@ -24,10 +24,14 @@ export function ApplicationsClient({
   applications,
   view,
   filtered,
+  exportHref,
+  exportAllHref,
 }: {
   applications: ApplicationDTO[];
   view: ViewMode;
   filtered: boolean;
+  exportHref: string;
+  exportAllHref: string;
 }) {
   const router = useRouter();
   const [items, setItems] = useState(applications);
@@ -104,6 +108,26 @@ export function ApplicationsClient({
           <Link href="/applications/import" className={cn(buttonVariants({ variant: "outline" }))}>
             Import CSV
           </Link>
+          <a
+            href={exportHref}
+            className={cn(buttonVariants({ variant: "outline" }))}
+            title={
+              filtered
+                ? "Download the applications matching the current search and filters"
+                : "Download all applications"
+            }
+          >
+            Export CSV
+          </a>
+          {filtered ? (
+            <a
+              href={exportAllHref}
+              className={cn(buttonVariants({ variant: "outline" }))}
+              title="Download every application, including ones hidden by the current filters"
+            >
+              Export all
+            </a>
+          ) : null}
           <Button type="button" onClick={openCreate}>
             New application
           </Button>
