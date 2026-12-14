@@ -43,9 +43,6 @@ export function formatPercent(rate: number | null) {
   return `${Math.round(rate * 100)}%`;
 }
 
-export function todayInputValue() {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
+export function todayInputValue(now = new Date()) {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Helsinki" }).format(now);
 }

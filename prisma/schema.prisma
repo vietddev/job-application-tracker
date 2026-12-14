@@ -37,7 +37,6 @@ model User {
   updatedAt     DateTime       @updatedAt
   sessions      Session[]
   applications  Application[]
-  resumes       Resume[]
   cvFiles       CvFile[]
   jobChecks     CvJobMatch[]
 }
@@ -67,10 +66,6 @@ model Application {
   notes          String    @default("")
   stage          Stage     @default(WISHLIST)
   jobDescription String?   @db.Text
-  /// Deprecated. The builder resume link is unused. Matching uses cvFileId. Do not drop this column: existing rows keep it.
-  resumeId       String?
-  /// Deprecated relation. The app no longer reads or writes Resume.
-  resume         Resume?   @relation(fields: [resumeId], references: [id], onDelete: SetNull)
   cvFileId       String?
   cvFile         CvFile?   @relation(fields: [cvFileId], references: [id], onDelete: SetNull)
   matchScore     Int?
@@ -81,22 +76,7 @@ model Application {
 
   @@index([userId, stage])
   @@index([userId, dateApplied])
-  @@index([resumeId])
   @@index([cvFileId])
-}
-
-/// Deprecated structured resume from the from-scratch builder. The app no longer reads or writes this table. Do not drop it: existing rows stay.
-model Resume {
-  id           String        @id @default(cuid())
-  userId       String
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name         String
-  content      Json
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  applications Application[]
-
-  @@index([userId])
 }
 
 /// Text read from an uploaded CV. The original file is not stored.
@@ -113,6 +93,9 @@ model CvFile {
   issues           Json
   overallScore     Int?
   overallDetails   Json?
+  analysisVersion  Int           @default(1)
+  layoutSignals    Json?
+  autoType         Boolean       @default(false)
   cvType           CvType        @default(TECH)
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
@@ -132,7 +115,7 @@ model CvJobMatch {
   jobTitle       String?
   company        String?
   jobDescription String   @db.Text
-  score          Int
+  score          Int?
   details        Json
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -141,7 +124,7 @@ model CvJobMatch {
   @@index([cvFileId])
 }
 
-/// Failed sign-ins, keyed by a hash of the email or IP. Used for basic rate limiting; old rows are pruned.
+/// Failed sign-ins, keyed by a hash of the email/IP pair or the IP. Used for basic rate limiting; old rows are pruned.
 model LoginAttempt {
   id        String   @id @default(cuid())
   keyHash   String

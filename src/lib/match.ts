@@ -1,7 +1,7 @@
 import "server-only";
 
 import { toApplicationDTO } from "@/lib/applications";
-import { readOwnedCv } from "@/lib/cv/access";
+import { lockOwnedCv } from "@/lib/cv/files";
 import { scoreCvAgainstJob } from "@/lib/cv/score-jd";
 import { parseSections } from "@/lib/cv/sections";
 import { prisma } from "@/lib/prisma";
@@ -22,43 +22,29 @@ export async function checkApplicationMatch(userId: string, applicationId: strin
     return { ok: false as const, status: 400, error: "Choose a CV before checking match." };
   }
 
-  const cv = await prisma.cvFile.findFirst({
-    where: { id: application.cvFileId, userId },
+  const cvFileId = application.cvFileId;
+  return prisma.$transaction(async (tx) => {
+    const cv = await lockOwnedCv(tx, userId, cvFileId);
+    if (!cv) {
+      return { ok: false as const, status: 400, error: "Choose a CV before checking match." };
+    }
+    const { details } = scoreCvAgainstJob({
+      text: cv.extractedText,
+      experienceText: parseSections(cv.sections)?.experience.text ?? "",
+      overallScore: cv.overallScore ?? 0,
+      jobDescription,
+      targetRole: application.role,
+      regular: cv.cvType === "REGULAR",
+    });
+    // Preserve independent edits such as a board move. Reject only changes to scoring inputs.
+    const updated = await tx.application.updateMany({
+      where: { id: applicationId, userId, cvFileId, jobDescription: application.jobDescription, role: application.role },
+      data: { matchScore: details.score, matchDetails: details, matchCheckedAt: new Date() },
+    });
+    if (updated.count !== 1) {
+      return { ok: false as const, status: 409, error: "Application changed. Check the match again." };
+    }
+    const row = await tx.application.findFirstOrThrow({ where: { id: applicationId, userId } });
+    return { ok: true as const, application: toApplicationDTO(row) };
   });
-  if (!readOwnedCv(userId, cv) || !cv) {
-    return { ok: false as const, status: 400, error: "Choose a CV before checking match." };
-  }
-
-  const sections = parseSections(cv.sections);
-  const regular = cv.cvType === "REGULAR";
-  const scored = scoreCvAgainstJob({
-    text: cv.extractedText,
-    experienceText: sections?.experience.text ?? "",
-    overallScore: regular ? 0 : (cv.overallScore ?? 0),
-    jobDescription,
-    targetRole: application.role,
-    regular,
-  });
-  const details = scored.details;
-
-  await prisma.application.updateMany({
-    where: { id: applicationId, userId },
-    data: {
-      matchScore: details.score,
-      matchDetails: details,
-      matchCheckedAt: new Date(),
-    },
-  });
-
-  const updated = await prisma.application.findFirst({
-    where: { id: applicationId, userId },
-  });
-  if (!updated) {
-    return { ok: false as const, status: 404, error: "Application not found." };
-  }
-
-  return {
-    ok: true as const,
-    application: toApplicationDTO(updated),
-  };
 }

@@ -3,9 +3,9 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
 import { readOwnedCv, readOwnedJobCheck } from "@/lib/cv/access";
-import { getCv } from "@/lib/cv/files";
+import { cvToDTO, lockOwnedCv } from "@/lib/cv/files";
 import { matchDetailsSchema, type MatchDetails } from "@/lib/cv/job-match";
-import { scoreCvAgainstJob, type JdFix } from "@/lib/cv/score-jd";
+import { jdScoreFromCv, scoreCvAgainstJob, type JdFix } from "@/lib/cv/score-jd";
 import { prisma } from "@/lib/prisma";
 
 const storedSchema = z.object({
@@ -26,7 +26,7 @@ export type JobCheckDTO = {
   jobTitle: string | null;
   company: string | null;
   jobDescription: string;
-  score: number;
+  score: number | null;
   details: MatchDetails;
   fixes: JdFix[];
   createdAt: string;
@@ -44,7 +44,7 @@ function toDTO(
     jobTitle: string | null;
     company: string | null;
     jobDescription: string;
-    score: number;
+    score: number | null;
     details: Prisma.JsonValue;
     createdAt: Date;
   },
@@ -88,35 +88,25 @@ export async function getJobCheck(userId: string, id: string) {
   return toDTO(row, row.cvFile.name);
 }
 
-export async function createJobCheck(
-  userId: string,
-  cvFileId: string,
-  input: {
-    jobTitle: string;
-    company: string;
-    jobDescription: string;
-    score: number;
-    details: MatchDetails;
-    fixes: JdFix[];
-  },
-) {
-  const cv = await prisma.cvFile.findFirst({
-    where: { id: cvFileId },
-    select: { id: true, userId: true, name: true },
+export async function createJobCheck(userId: string, cvFileId: string, body: unknown) {
+  return prisma.$transaction(async (tx) => {
+    const cv = await lockOwnedCv(tx, userId, cvFileId);
+    if (!cv) return { ok: false as const, status: 404, error: "CV not found." };
+    const result = jdScoreFromCv(cvToDTO(cv), body);
+    if (!result.ok) return result;
+    const row = await tx.cvJobMatch.create({
+      data: {
+        userId,
+        cvFileId,
+        jobTitle: blankToNull(result.role),
+        company: blankToNull(result.company),
+        jobDescription: result.jobDescription,
+        score: result.details.score,
+        details: { match: result.details, fixes: result.fixes } as Prisma.InputJsonValue,
+      },
+    });
+    return { ...result, check: toDTO(row, cv.name) };
   });
-  if (!readOwnedCv(userId, cv) || !cv) return null;
-  const row = await prisma.cvJobMatch.create({
-    data: {
-      userId,
-      cvFileId: cv.id,
-      jobTitle: blankToNull(input.jobTitle),
-      company: blankToNull(input.company),
-      jobDescription: input.jobDescription,
-      score: input.score,
-      details: { match: input.details, fixes: input.fixes } as Prisma.InputJsonValue,
-    },
-  });
-  return toDTO(row, cv.name);
 }
 
 export async function deleteJobCheck(userId: string, id: string) {
@@ -130,30 +120,28 @@ export async function deleteJobCheck(userId: string, id: string) {
 }
 
 export async function rerunJobCheck(userId: string, id: string) {
-  const row = await prisma.cvJobMatch.findFirst({ where: { id } });
-  if (!readOwnedJobCheck(userId, row) || !row) {
-    return { ok: false as const, status: 404, error: "Job check not found." };
-  }
-  const cv = await getCv(userId, row.cvFileId);
-  if (!cv) return { ok: false as const, status: 404, error: "Job check not found." };
-  const regular = cv.cvType === "REGULAR";
-  const scored = scoreCvAgainstJob({
-    text: cv.extractedText,
-    experienceText: cv.sections.experience.text,
-    overallScore: regular ? 0 : (cv.overallScore ?? 0),
-    jobDescription: row.jobDescription,
-    targetRole: row.jobTitle ?? "",
-    regular,
-  });
-  const updated = await prisma.cvJobMatch.updateMany({
-    where: { id, userId },
-    data: {
+  const missing = { ok: false as const, status: 404, error: "Job check not found." };
+  const row = await prisma.cvJobMatch.findFirst({ where: { id, userId } });
+  if (!row) return missing;
+  return prisma.$transaction(async (tx) => {
+    const cv = await lockOwnedCv(tx, userId, row.cvFileId);
+    if (!cv) return missing;
+    const scored = scoreCvAgainstJob({
+      text: cv.extractedText,
+      experienceText: cvToDTO(cv).sections.experience.text,
+      overallScore: cv.overallScore ?? 0,
+      jobDescription: row.jobDescription,
+      targetRole: row.jobTitle ?? "",
+      regular: cv.cvType === "REGULAR",
+    });
+    const data = {
       score: scored.details.score,
-      details: { match: scored.details, fixes: scored.fixes } as Prisma.InputJsonValue,
-    },
+      details: { match: scored.details, fixes: scored.fixes },
+    };
+    const updated = await tx.cvJobMatch.updateMany({ where: { id, userId, cvFileId: cv.id }, data });
+    if (updated.count !== 1) return missing;
+    const check = toDTO({ ...row, ...data }, cv.name);
+    if (!check) return missing;
+    return { ok: true as const, check };
   });
-  if (updated.count !== 1) return { ok: false as const, status: 404, error: "Job check not found." };
-  const check = await getJobCheck(userId, id);
-  if (!check) return { ok: false as const, status: 404, error: "Job check not found." };
-  return { ok: true as const, check };
 }

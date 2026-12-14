@@ -1,7 +1,9 @@
+import { DOMParser } from "@xmldom/xmldom";
+import JSZip from "jszip";
 import mammoth from "mammoth";
 import { getDocumentProxy } from "unpdf";
 import { identifyCvUpload, type CvFileKind } from "@/lib/cv/file";
-import { looksLikeMultiColumn } from "@/lib/cv/sections";
+import { BULLET, columnBoundary, hasContactSignal, matchHeading } from "@/lib/cv/sections";
 
 export type ExtractedDocument = {
   text: string;
@@ -98,24 +100,33 @@ function joinLine(items: PositionedItem[]) {
   return text.replace(/[^\S\n]+/g, " ").trim();
 }
 
-function textFromPages(pages: PositionedItem[][]) {
+function textFromColumn(page: PositionedItem[]) {
   const lines: string[] = [];
-  for (const page of pages) {
-    const items = page.filter((item) => item.str.trim());
-    items.sort((left, right) => right.y - left.y || left.x - right.x);
-    const groups: { y: number; fontSize: number; items: PositionedItem[] }[] = [];
-    for (const item of items) {
-      const group = groups.at(-1);
-      if (group && sameLine(group.fontSize, item.fontSize, group.y, item.y)) {
-        group.items.push(item);
-        group.fontSize = Math.max(group.fontSize, item.fontSize);
-      } else {
-        groups.push({ y: item.y, fontSize: item.fontSize, items: [item] });
-      }
+  const items = page.filter((item) => item.str.trim());
+  items.sort((left, right) => right.y - left.y || left.x - right.x);
+  const groups: { y: number; fontSize: number; items: PositionedItem[] }[] = [];
+  for (const item of items) {
+    const group = groups.at(-1);
+    if (group && sameLine(group.fontSize, item.fontSize, group.y, item.y)) {
+      group.items.push(item);
+      group.fontSize = Math.max(group.fontSize, item.fontSize);
+    } else {
+      groups.push({ y: item.y, fontSize: item.fontSize, items: [item] });
     }
-    for (const group of groups) {
-      const line = joinLine(group.items);
-      if (line) lines.push(line);
+  }
+  let hanging: { x: number; y: number } | null = null;
+  for (const group of groups) {
+    const line = joinLine(group.items);
+    if (!line) continue;
+    const x = Math.min(...group.items.map((item) => item.x));
+    const size = group.fontSize || 12;
+    if (hanging && x > hanging.x + size * 0.3 && x < hanging.x + size * 4 &&
+        hanging.y - group.y < size * 1.8 && !BULLET.test(line) && !matchHeading(line)) {
+      lines[lines.length - 1] += " " + line;
+      hanging.y = group.y;
+    } else {
+      lines.push(line);
+      hanging = BULLET.test(line) ? { x, y: group.y } : null;
     }
   }
   return lines.join("\n");
@@ -123,29 +134,72 @@ function textFromPages(pages: PositionedItem[][]) {
 
 async function extractPdf(bytes: Uint8Array) {
   const pdf = await getDocumentProxy(bytes);
-  const pages: PositionedItem[][] = [];
-  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-    const page = await pdf.getPage(pageNumber);
-    const content = await page.getTextContent();
-    const items = content.items.flatMap((item) => (isPdfTextItem(item) ? [toPositioned(item)] : []));
-    pages.push(items);
+  const pages: string[] = [];
+  let multiColumn = false;
+  try {
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+      const items = content.items.flatMap((item) => isPdfTextItem(item) && item.str.trim() ? [toPositioned(item)] : []);
+      const split = columnBoundary(
+        items.map((item) => ({ text: item.str, x: item.x, y: item.y })),
+        page.getViewport({ scale: 1 }).width,
+      );
+      if (split == null) {
+        pages.push(textFromColumn(items));
+      } else {
+        multiColumn = true;
+        pages.push(textFromColumn(items.filter((item) => item.x < split)));
+        pages.push(textFromColumn(items.filter((item) => item.x >= split)));
+      }
+    }
+    return { text: pages.join("\n"), multiColumn };
+  } finally {
+    await pdf.cleanup();
   }
-  const multiColumn = pages.some((page) =>
-    looksLikeMultiColumn(
-      page.filter((item) => item.str.trim()).map((item) => ({ text: item.str, x: item.x, y: item.y })),
-    ),
-  );
-  return { text: textFromPages(pages), multiColumn };
+}
+
+async function contactLines(buffer: Buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  const contacts = new Set<string>();
+  for (const part of zip.file(/^word\/(?:header|footer)\d*\.xml$/).slice(0, 12)) {
+    const xml = await part.async("string");
+    const doc = new DOMParser().parseFromString(xml, "text/xml");
+    for (const p of Array.from(doc.getElementsByTagName("w:p"))) {
+      const line = Array.from(p.getElementsByTagName("w:t")).map((run) => run.textContent).join("").trim();
+      if (hasContactSignal(line)) contacts.add(line);
+    }
+  }
+  return [...contacts];
 }
 
 async function extractDocx(bytes: Uint8Array) {
   const buffer = Buffer.from(bytes);
-  const [raw, html] = await Promise.all([
-    mammoth.extractRawText({ buffer }),
-    mammoth.convertToHtml({ buffer }),
+  // Mammoth resolves numbering inherited from paragraph styles as well as direct list properties.
+  // Read only plain text from the converted structure. Never render document HTML or images.
+  const [html, contacts] = await Promise.all([
+    mammoth.convertToHtml({ buffer }, {
+      includeEmbeddedStyleMap: false,
+      convertImage: mammoth.images.imgElement(async () => ({ src: "" })),
+    }),
+    contactLines(buffer),
   ]);
-  return {
-    text: raw.value,
-    hasTable: /<table\b/i.test(html.value),
-  };
+  const doc = new DOMParser().parseFromString("<main>" + html.value + "</main>", "text/html");
+  const lines: string[] = [...contacts];
+  function visit(node: Node) {
+    const tag = node.nodeName.toLowerCase();
+    if (/^(p|li|h[1-6])$/.test(tag)) {
+      const children = Array.from(node.childNodes);
+      const nested = (child: Node) => /^(ul|ol)$/i.test(child.nodeName);
+      const text = children.filter((child) => !nested(child)).map((child) =>
+        child.nodeName === "br" ? "\n" : child.textContent,
+      ).join("").trim();
+      if (text) lines.push(tag === "li" && !BULLET.test(text) ? "• " + text : text);
+      children.filter(nested).forEach(visit);
+    } else {
+      Array.from(node.childNodes ?? []).forEach(visit);
+    }
+  }
+  visit(doc.documentElement);
+  return { text: lines.join("\n"), hasTable: doc.getElementsByTagName("table").length > 0 };
 }

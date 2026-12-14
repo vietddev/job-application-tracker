@@ -5,7 +5,7 @@ import { guessColumnMappings } from "@/lib/csv/guess-headers";
 import { parseCsv } from "@/lib/csv/parse-csv";
 import { buildImportRows, toApplicationInput } from "@/lib/csv/rows";
 import { serializeApplicationsCsv, type CsvApplication } from "@/lib/csv/serialize";
-import { formatSalary } from "@/lib/format";
+import { formatSalary, todayInputValue } from "@/lib/format";
 import { salaryOverlaps, parseFilters } from "@/lib/filters";
 import {
   HOURS_PER_YEAR,
@@ -157,6 +157,14 @@ describe("application schema", () => {
     if (!yearly.success) return;
     assert.equal(yearly.data.salaryMin, 12.59);
     assert.equal(yearly.data.salaryPeriod, "YEAR");
+  });
+
+  it("rejects competing periods and carries a single explicit period through the API", () => {
+    const bad = { ...base, salaryMin: "12.59€/h", salaryMax: "15 €/kk" };
+    assert.match(interpretSalaryFields(bad.salaryMin, bad.salaryMax).errors.salaryMax ?? "", /one pay period/);
+    assert.equal(applicationFormSchema.safeParse(bad).success, false);
+    assert.equal(applicationFormSchema.parse({ ...bad, salaryMax: "15" }).salaryPeriod, "HOUR");
+    assert.equal(todayInputValue(new Date("2026-03-31T21:15:00Z")), "2026-04-01");
   });
 
   it("keeps max at or above min", () => {

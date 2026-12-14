@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { detectCvType } from "@/lib/cv/cv-type";
+import { hasExtractableText, limitedLanguageSupport } from "@/lib/cv/issues";
 import { extractCv } from "@/lib/cv/extract";
 import { CV_TOO_LARGE_MESSAGE, MAX_CV_BYTES } from "@/lib/cv/limits";
 import { requireApiUser } from "@/lib/http";
@@ -34,5 +35,12 @@ export async function POST(request: Request) {
 
   const extracted = await extractCv(file.name || "cv", new Uint8Array(await file.arrayBuffer()));
   if (!extracted.ok) return NextResponse.json({ error: extracted.error }, { status: 400 });
-  return NextResponse.json({ cvType: detectCvType(extracted.document.text) });
+  const { text } = extracted.document;
+  if (!hasExtractableText(text)) {
+    return NextResponse.json({ cvType: null, warning: "No extractable text. This may be a scan. Try a PDF with selectable text or a DOCX." });
+  }
+  if (limitedLanguageSupport(text)) {
+    return NextResponse.json({ cvType: null, warning: "Harbor read the text but has limited support for this language. Choose the CV type yourself." });
+  }
+  return NextResponse.json({ cvType: detectCvType(text) });
 }

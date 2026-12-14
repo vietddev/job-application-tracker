@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SALARY_PERIODS, coerceMoney } from "@/lib/salary";
+import { SALARY_PERIODS, SALARY_PERIOD_MESSAGE, coerceMoney, interpretSalaryFields } from "@/lib/salary";
 import { STAGES } from "@/lib/types";
 
 export const signupSchema = z
@@ -53,7 +53,7 @@ const money = z.unknown().transform((value, ctx): number | null => {
   return parsed.value;
 });
 
-export const applicationSchema = z
+const applicationFields = z
   .object({
     company: z.string().trim().min(1, "Company is required").max(120, "Company is too long"),
     role: z.string().trim().min(1, "Role is required").max(120, "Role is too long"),
@@ -79,6 +79,21 @@ export const applicationSchema = z
       value.salaryMax >= value.salaryMin,
     { message: "Salary max must be at least the minimum", path: ["salaryMax"] },
   );
+
+// Inspect the suffixes before the money transforms discard the original strings.
+export const applicationSchema = z.preprocess((input, ctx) => {
+  if (!input || typeof input !== "object") return input;
+  const raw = input as Record<string, unknown>;
+  const fields = interpretSalaryFields(
+    typeof raw.salaryMin === "string" ? raw.salaryMin : "",
+    typeof raw.salaryMax === "string" ? raw.salaryMax : "",
+  );
+  if (fields.errors.salaryMax === SALARY_PERIOD_MESSAGE) {
+    ctx.addIssue({ code: "custom", path: ["salaryMax"], message: SALARY_PERIOD_MESSAGE });
+    return z.NEVER;
+  }
+  return fields.period ? { ...raw, salaryPeriod: fields.period } : raw;
+}, applicationFields);
 
 export const stageSchema = z.object({
   stage: z.enum(STAGES),

@@ -9,7 +9,7 @@ type Context = { params: Promise<{ id: string }> };
 const patchSchema = z
   .object({
     name: z.string().trim().min(1, "Give the CV a name.").max(80, "That name is too long.").optional(),
-    cvType: z.enum(["TECH", "REGULAR"]).optional(),
+    cvType: z.enum(["TECH", "REGULAR", "AUTO"]).optional(),
   })
   .refine((value) => value.name != null || value.cvType != null, { message: "Nothing to update." });
 

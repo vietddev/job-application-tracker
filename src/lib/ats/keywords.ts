@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { evidenceClauses, supports } from "@/lib/ats/evidence";
 import { DICTIONARY } from "@/lib/ats/lexicon";
 import {
   FLUFF,
@@ -6,6 +7,7 @@ import {
   expandPhrases,
   indexText,
   keywordMatches,
+  qualificationGroups,
   requirementsText,
   sameConcept,
   stem,
@@ -20,11 +22,11 @@ export function jdContentHash(text: string) {
 }
 
 export function matchKeywordList(keywords: string[], text: string) {
-  const index = indexText(text);
+  const clauses = evidenceClauses(text);
   const matched: string[] = [];
   const missing: string[] = [];
   for (const keyword of keywords) {
-    if (keywordMatches(keyword, index, true)) matched.push(keyword);
+    if (clauses.some((clause) => supports(keyword, clause))) matched.push(keyword);
     else missing.push(keyword);
   }
   return { matched, missing };
@@ -60,7 +62,7 @@ export function isDictionaryTerm(term: string) {
 /** A skill, tool, or job term. Generic posting words are not. */
 export function isJobSkill(term: string) {
   const tokens = tokenize(term).filter((token) => !STOPWORDS.has(token) && !FLUFF.has(token));
-  if (tokens.length === 0) return false;
+  if (tokens.length === 0 || term.toLowerCase() === "development") return false;
   if (isDictionaryTerm(term)) return true;
   const stems = dictionaryStems();
   return tokens.length > 1 && tokens.every((token) => stems.has(token) || stems.has(stem(token)));
@@ -100,41 +102,8 @@ export function keywordImportance(keyword: string, jobDescription: string) {
   return dictionary + requirements + phrase + Math.min(frequency, 8) * 10;
 }
 
-function displayPhrase(phrase: string) {
-  return tokenize(phrase)
-    .map((token) => {
-      const label = DICTIONARY.find(
-        (entry) => tokenize(entry).length === 1 && (tokenize(entry)[0] === token || sameConcept(entry, token)),
-      );
-      return label ?? token;
-    })
-    .join(" ");
-}
-
-function skillPhrases(jobDescription: string) {
-  const stems = dictionaryStems();
-  const counts = new Map<string, number>();
-  // Stay inside one line so "Docker" and the next bullet's "stakeholder" are not one phrase.
-  for (const line of jobDescription.split(/\n/)) {
-    const tokens = tokenize(line);
-    for (const size of [2, 3]) {
-      for (let index = 0; index <= tokens.length - size; index += 1) {
-        const window = tokens.slice(index, index + size);
-        if (window.some((token) => STOPWORDS.has(token) || FLUFF.has(token))) continue;
-        if (!window.every((token) => stems.has(token) || stems.has(stem(token)))) continue;
-        const phrase = window.join(" ");
-        counts.set(phrase, (counts.get(phrase) ?? 0) + 1);
-      }
-    }
-  }
-  const phrases: string[] = [];
-  for (const [phrase, count] of counts) {
-    if (count >= 2) phrases.push(displayPhrase(phrase));
-  }
-  return phrases;
-}
-
 const PRETTY: Record<string, string> = {
+  "power bi": "Power BI",
   javascript: "JavaScript",
   typescript: "TypeScript",
   postgresql: "PostgreSQL",
@@ -169,38 +138,175 @@ function pretty(label: string) {
   return PRETTY[label.toLowerCase()] ?? label.replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export function extractKeywordsHeuristic(jobDescription: string) {
-  const index = indexText(jobDescription);
-  const found: string[] = [];
-  const ordered = [...DICTIONARY].sort((left, right) => right.length - left.length);
-  for (const term of ordered) {
-    if (!keywordMatches(term, index)) continue;
-    if (found.some((existing) => sameConcept(existing, term) || coveredBy(existing, term))) continue;
-    found.push(pretty(term));
-  }
+export type Requirement = {
+  term: string;
+  priority: "required" | "standard" | "optional";
+  minimumYears?: number;
+  recentYears?: number;
+  level?: string;
+};
 
-  for (const phrase of skillPhrases(jobDescription)) {
-    if (
-      found.some(
-        (existing) =>
-          sameConcept(existing, phrase) ||
-          coveredBy(existing, phrase) ||
-          existing.toLowerCase() === phrase.toLowerCase(),
-      )
-    ) {
+const priorityValue = { required: 3, standard: 2, optional: 1 };
+const required = /\b(?:mandatory|must(?:[- ]have)?|required|essential|vaaditaan|edellytämme)\b/i;
+const optional = /\b(?:optional|nice[- ]to[- ]have|preferred|bonus|a plus|eduksi|plussaa)\b/i;
+const excluded = /\b(?:not (?:required|needed|mandatory|necessary|essential|used)|no (?:need|requirement) for|do(?:n't| not) (?:need|require)|ei (?:vaadita|tarvita|edellytetä))\b|^no\b.*\b(?:required|needed|necessary)\b/i;
+const context = /^(?:about (?:us|(?:our|the) (?:company|team))|benefits|perks|what we offer|how to apply|we offer|tarjoamme)\b/i;
+const baseSkills = [...DICTIONARY, "phd"];
+
+function constraints(text: string): Partial<Requirement> {
+  const recent = /(?:last|past|within)\s+(\d+)\s+years?/i.exec(text);
+  const duration = /(\d+)\+?\s*(?:years?|yrs?|vuotta)\b/i.exec(text);
+  const level = /\b[ABC][12]\b/i.exec(text);
+  if (recent) return { recentYears: Number(recent[1]) };
+  return {
+    ...(duration && { minimumYears: Number(duration[1]) }),
+    ...(level && { level: level[0].toUpperCase() }),
+  };
+}
+
+function splitPriorities(line: string) {
+  const parts = line.split(/,\s*|\s+(?:and|or)\s+/i);
+  const groups: string[] = [];
+  for (const part of parts) {
+    const previous = groups.at(-1)?.replace(/^(?:must[- ]have|required|nice to have|optional|preferred|bonus)\s*:\s*/i, "");
+    // "Python and SQL not required" shares one exclusion. "Python required
+    // and Docker optional" has two distinct priorities.
+    if (!previous || required.test(previous) || optional.test(previous) || excluded.test(previous) ||
+        /\bis (?:not |a )?(?:required|needed|optional|preferred|plus|mandatory)\b/i.test(part)) {
+      groups.push(part);
+    } else {
+      groups[groups.length - 1] += ", " + part;
+    }
+  }
+  return groups;
+}
+
+/** Split on requirement boundaries, preserving lists such as "Python, SQL and Docker". */
+function postingClauses(jobDescription: string) {
+  const clauses: ({ line: string; section: Requirement["priority"] } | null)[] = [];
+  let section: Requirement["priority"] | "context" = "standard";
+  const fragments = jobDescription
+    .replace(/[ \t]+/g, " ")
+    .replace(/ (?=(?:nice to have|bonus|must have|required|optional)\s*:)/gi, "; ")
+    .split(/\r?\n|[;!?]+|\.(?=\s|$)|\s+(?:but|whereas)\s+/i);
+  for (const raw of fragments.flatMap(splitPriorities).flatMap(qualificationGroups)) {
+    let line = raw.trim().replace(/^[-•*]\s*/, "");
+    if (!line) continue;
+    const heading = /^(requirements?|qualifications|must[- ]haves?|required(?: skills)?|essential skills|vaatimukset|nice[- ]to[- ]haves?|bonus|optional|preferred(?: qualifications)?|eduksi)\b\s*[:–-]?\s*/i.exec(line);
+    if (heading) {
+      section = optional.test(heading[1]) ? "optional" : "required";
+      line = line.slice(heading[0].length);
+    } else if (context.test(line)) {
+      section = "context";
+    } else if (/^(?:responsibilities|the role|your tasks|duties|what you'll do)\b/i.test(line)) {
+      section = "standard";
+    }
+    if (section === "context" && (required.test(line) || optional.test(line) || excluded.test(line))) {
+      section = "standard";
+    }
+    if (!line || section === "context" ||
+        /\b(?:other teams?|another team|our team uses|we offer|you won't need)\b/i.test(line)) {
+      clauses.push(null);
       continue;
     }
-    if (!isJobSkill(phrase)) continue;
-    found.push(phrase);
+    clauses.push({ line, section });
   }
+  return clauses;
+}
 
-  return found
-    .sort(
-      (left, right) =>
-        keywordImportance(right, jobDescription) - keywordImportance(left, jobDescription) ||
-        left.localeCompare(right),
-    )
-    .slice(0, 24);
+// Learn repeated phrases from the same eligible clauses as individual requirements.
+// Commas, line breaks and lists of distinct known skills must not create new terms.
+function repeatedSkills(clauses: ReturnType<typeof postingClauses>) {
+  const counts = new Map<string, number>();
+  const stems = dictionaryStems();
+  for (const clause of clauses) {
+    if (!clause || excluded.test(clause.line)) continue;
+    for (const part of clause.line.split(/[,/|:()]/)) {
+      const tokens = tokenize(part);
+      for (const size of [2, 3]) {
+        for (let start = 0; start + size <= tokens.length; start++) {
+          const words = tokens.slice(start, start + size);
+          if (new Set(words).size !== size || words.some((word) => STOPWORDS.has(word) || FLUFF.has(word) ||
+              (!stems.has(word) && !stems.has(stem(word))))) continue;
+          const phrase = words.join(" ");
+          counts.set(phrase, (counts.get(phrase) ?? 0) + 1);
+        }
+      }
+    }
+  }
+  const phrases: string[] = [];
+  for (const [phrase, count] of counts) {
+    if (count < 2 || isDictionaryTerm(phrase) || !isJobSkill(phrase)) continue;
+    if (phrase.split(" ").every(isDictionaryTerm)) continue;
+    phrases.push(phrase);
+  }
+  return phrases;
+}
+
+export function extractRequirements(jobDescription: string) {
+  const found = new Map<string, Requirement>();
+  const review = new Set<string>();
+  let previous: Requirement[] = [];
+  const removed = new Set<string>();
+  const clauses = postingClauses(jobDescription);
+  const skills = [...baseSkills, ...repeatedSkills(clauses)].sort((left, right) => right.length - left.length);
+  for (const clause of clauses) {
+    if (!clause) {
+      previous = [];
+      continue;
+    }
+    const { line, section } = clause;
+    const index = indexText(line);
+    if (excluded.test(line)) {
+      for (const skill of skills) {
+        if (!keywordMatches(skill, index)) continue;
+        const term = skill === "phd" ? "PhD" : pretty(skill);
+        removed.add(term);
+        found.delete(term);
+      }
+      previous = [];
+      continue;
+    }
+    const priority = optional.test(line) ? "optional" : required.test(line) ? "required" : section;
+    const limits = constraints(line);
+    const current: Requirement[] = [];
+    for (const skill of skills) {
+      if (!keywordMatches(skill, index)) continue;
+      if (skill === "development") continue;
+      if (current.some(({ term }) => coveredBy(term, skill) || sameConcept(term, skill))) continue;
+      const term = skill === "phd" ? "PhD" : pretty(skill);
+      if (removed.has(term)) continue;
+      const existing = found.get(term);
+      const item = existing ?? { term, priority };
+      if (priorityValue[priority] > priorityValue[item.priority]) item.priority = priority;
+      Object.assign(item, limits);
+      found.set(term, item);
+      current.push(item);
+    }
+    // A standalone qualification can describe the preceding list.
+    if (!current.length && Object.keys(limits).length) {
+      for (const item of previous) Object.assign(item, limits);
+    }
+    if (priority !== "standard") {
+      for (const part of line.split(/[,/]| and | or /i)) {
+        const name = part.trim();
+        if (review.size < 12 && /^[\p{Lu}][\p{L}\d+#.-]{1,39}$/u.test(name) &&
+            !skills.some((term) => keywordMatches(term, indexText(name))) && !STOPWORDS.has(name.toLowerCase())) {
+          review.add(name);
+        }
+      }
+    }
+    if (review.size < 12 && /\b(?:residency|sponsorship|right to work|citizenship|visa)\b/i.test(line)) review.add(line.slice(0, 140));
+    previous = current;
+  }
+  const requirements = [...found.values()].sort((a, b) =>
+    priorityValue[b.priority] - priorityValue[a.priority] || a.term.localeCompare(b.term),
+  );
+  return { requirements, review: [...review] };
+}
+
+export function extractKeywordsHeuristic(jobDescription: string) {
+  return extractRequirements(jobDescription).requirements.map(({ term }) => term);
 }
 
 export function cleanExtractedKeywords(keywords: string[]) {

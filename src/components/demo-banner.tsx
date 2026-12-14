@@ -21,9 +21,9 @@ export function DemoBanner() {
 
   async function reset() {
     setBusy(true);
-    const response = await fetch("/api/demo/reset", { method: "POST" });
+    const response = await fetch("/api/demo/reset", { method: "POST" }).catch(() => null);
     setBusy(false);
-    if (!response.ok) {
+    if (!response?.ok) {
       toast.error("Couldn't reset the demo.");
       return;
     }
@@ -36,8 +36,7 @@ export function DemoBanner() {
     <div className="border-b border-amber-500/30 bg-amber-500/10">
       <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm sm:px-6">
         <p className="flex-1 text-amber-950 dark:text-amber-100">
-          This is the shared demo account. Anyone can sign in and see or change what’s here, so don’t add anything
-          private.
+          Shared demo. Anyone can see or change this data.<span className="hidden sm:inline"> Keep private information out of this account.</span>
         </p>
         <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(true)}>
           Reset demo data
@@ -56,7 +55,7 @@ export function DemoBanner() {
             <Button type="button" variant="outline" onClick={() => setConfirming(false)} disabled={busy}>
               Cancel
             </Button>
-            <Button type="button" onClick={() => void reset()} disabled={busy}>
+            <Button type="button" variant="destructive" onClick={() => void reset()} disabled={busy}>
               {busy ? "Resetting…" : "Reset demo data"}
             </Button>
           </AlertDialogFooter>

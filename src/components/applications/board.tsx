@@ -6,7 +6,8 @@ import {
   DragOverlay,
   KeyboardCode,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   pointerWithin,
   rectIntersection,
   useDraggable,
@@ -70,7 +71,8 @@ export function Board({
   const [activeId, setActiveId] = useState<string | null>(null);
   const dragged = useRef(false);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }),
     useSensor(KeyboardSensor, {
       coordinateGetter: columnCoordinates,
       // Space picks a card up; Enter is left for opening it.
@@ -220,31 +222,44 @@ function Card({
     onEdit(application);
   };
 
-  // One interactive element per card: the draggable wrapper is the button; the card inside is plain content.
+  // Keep the listing link outside the drag target and its keyboard handlers.
   return (
-    <div
-      ref={(node) => {
-        setDragRef(node);
-        setDropRef(node);
-      }}
-      className={cn(
-        "rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        "cursor-pointer active:cursor-grabbing",
-        isDragging && "opacity-40",
+    <div className="relative">
+      <div
+        ref={(node) => {
+          setDragRef(node);
+          setDropRef(node);
+        }}
+        className={cn(
+          "rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "cursor-pointer active:cursor-grabbing",
+          isDragging && "opacity-40",
+        )}
+        {...attributes}
+        {...listeners}
+        aria-label={`${application.role} at ${application.company}, ${STAGE_META[application.stage].label}`}
+        onClick={open}
+        onKeyDown={(event) => {
+          listeners?.onKeyDown?.(event);
+          if (event.key === "Enter" && !event.defaultPrevented) {
+            event.preventDefault();
+            open();
+          }
+        }}
+      >
+        <CardBody application={application} />
+      </div>
+      {application.jobUrl && (
+        <a
+          href={application.jobUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="absolute right-1 top-1 rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+          aria-label={`Open listing for ${application.role} at ${application.company}`}
+        >
+          <ExternalLink className="size-4" />
+        </a>
       )}
-      {...attributes}
-      {...listeners}
-      aria-label={`${application.role} at ${application.company}, ${STAGE_META[application.stage].label}`}
-      onClick={open}
-      onKeyDown={(event) => {
-        listeners?.onKeyDown?.(event);
-        if (event.key === "Enter" && !event.defaultPrevented) {
-          event.preventDefault();
-          open();
-        }
-      }}
-    >
-      <CardBody application={application} />
     </div>
   );
 }
@@ -263,7 +278,7 @@ function CardBody({
         overlay && "w-[16.5rem] rotate-1 shadow-lg",
       )}
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className={cn("flex items-start gap-2 wrap-anywhere", application.jobUrl && "pr-7")}>
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold leading-5">{application.company}</h3>
@@ -271,19 +286,6 @@ function CardBody({
           </div>
           <p className="text-sm text-muted-foreground">{application.role}</p>
         </div>
-        {application.jobUrl && (
-          <a
-            href={application.jobUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label={`Open listing for ${application.role} at ${application.company}`}
-            onClick={(event) => event.stopPropagation()}
-            onPointerDown={(event) => event.stopPropagation()}
-          >
-            <ExternalLink className="size-3.5" />
-          </a>
-        )}
       </div>
       <p className="mt-3 text-xs text-muted-foreground">
         {application.dateApplied || application.stage !== "WISHLIST" ? formatDate(application.dateApplied) : "Not applied yet"}

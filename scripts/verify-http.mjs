@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 const base = process.env.APP_URL ?? "http://127.0.0.1:43123";
 const stamp = Date.now();
 
@@ -33,9 +35,18 @@ async function request(path, { method = "GET", cookie, body } = {}) {
 const emailA = `http-a-${stamp}@example.test`;
 const emailB = `http-b-${stamp}@example.test`;
 
+const returnPath = "/applications?view=table&q=Sun%20Cafe";
+const redirect = await fetch(base + returnPath, { redirect: "manual" });
+const loginUrl = new URL(redirect.headers.get("location"), base);
+assert(loginUrl.pathname === "/login", "missing login redirect");
+const next = new URL(loginUrl.searchParams.get("next"), base);
+assert(next.pathname === "/applications" && next.searchParams.get("view") === "table" &&
+  next.searchParams.get("q") === "Sun Cafe", "table view and filters should survive login");
+assert(!loginUrl.searchParams.has("q"), "filters should only appear inside the return path");
+
 const signupA = await request("/api/auth/signup", {
   method: "POST",
-  body: { name: "HTTP A", email: emailA, password: "harbor-demo" },
+  body: { name: "HTTP A", email: emailA, password: "harbor-demo", confirmPassword: "harbor-demo" },
 });
 assert(signupA.status === 200, `signup A failed: ${signupA.status} ${signupA.text}`);
 assert(signupA.cookie, "signup A did not set a session cookie");
@@ -43,7 +54,7 @@ assert(!JSON.stringify(signupA.json).includes("passwordHash"), "signup leaked pa
 
 const signupB = await request("/api/auth/signup", {
   method: "POST",
-  body: { name: "HTTP B", email: emailB, password: "harbor-demo" },
+  body: { name: "HTTP B", email: emailB, password: "harbor-demo", confirmPassword: "harbor-demo" },
 });
 assert(signupB.status === 200 && signupB.cookie, "signup B failed");
 
@@ -119,6 +130,47 @@ const moved = await request(`/api/applications/${appId}`, {
   body: { stage: "INTERVIEWING" },
 });
 assert(moved.status === 200 && moved.json.application.stage === "INTERVIEWING", "owner stage change failed");
+
+// The last type choice must also govern checks started during the change.
+const form = new FormData();
+const fixture = readFileSync(new URL("../src/lib/cv/fixtures/text-cv.pdf", import.meta.url));
+form.set("file", new Blob([fixture]), "fixture.pdf");
+form.set("cvType", "TECH");
+const uploaded = await fetch(base + "/api/cv", { method: "POST", headers: { cookie: signupA.cookie }, body: form });
+assert(uploaded.status === 201, "fixture upload failed");
+const cvPath = "/api/cv/" + (await uploaded.json()).cv.id;
+const posting = { method: "POST", cookie: signupA.cookie, body: { jobDescription: "Python required." } };
+const first = await request(cvPath + "/score", posting);
+assert(first.json?.check?.details.weights.keywords === 50, "initial Tech check failed");
+const [changed, createdCheck, rerun] = await Promise.all([
+  request(cvPath, { method: "PATCH", cookie: signupA.cookie, body: { cvType: "REGULAR" } }),
+  request(cvPath + "/score", posting),
+  request("/api/job-checks/" + first.json.check.id + "/rerun", { method: "POST", cookie: signupA.cookie }),
+]);
+assert([changed, createdCheck, rerun].every((r) => r.status === 200), "concurrent check or type change failed");
+for (const result of [first, createdCheck]) {
+  const saved = await request("/api/job-checks/" + result.json.check.id, { cookie: signupA.cookie });
+  assert(saved.json?.check?.details.weights.keywords === 100, "stale Tech score survived Regular switch");
+}
+const edit = { company: "Secret Co", role: "Staff Designer", jobUrl: "", stage: "APPLIED", dateApplied: "", notes: "" };
+const linked = await request("/api/applications/" + appId, {
+  method: "PATCH", cookie: signupA.cookie,
+  body: { ...edit, salaryMin: null, salaryMax: null, cvFileId: first.json.check.cvFileId, jobDescription: posting.body.jobDescription },
+});
+assert(linked.status === 200, "linking fixture to application failed");
+const matched = await request("/api/applications/" + appId + "/match", { method: "POST", cookie: signupA.cookie });
+assert(matched.json?.application?.matchScore != null, "application score missing");
+for (const role of [edit.role, "New role"]) {
+  const row = { ...edit, role, index: 0, action: "update", existingId: appId, salary: "", notes: "Updated" };
+  const imported = await request("/api/applications/import", { method: "POST", cookie: signupA.cookie, body: { rows: [row] } });
+  assert(imported.json?.updated === 1, "CSV edit failed");
+  const list = await request("/api/applications", { cookie: signupA.cookie });
+  const app = list.json.applications.find((a) => a.id === appId);
+  assert(app.cvFileId === first.json.check.cvFileId && app.jobDescription === posting.body.jobDescription, "CSV edit lost link");
+  assert(role === edit.role ? app.matchScore === matched.json.application.matchScore :
+    app.matchScore === null && app.matchCheckedAt === null && app.matchDetails === null, "CSV edit kept the wrong score");
+}
+assert((await request(cvPath, { method: "DELETE", cookie: signupA.cookie })).status === 204, "fixture cleanup failed");
 
 const removed = await request(`/api/applications/${appId}`, {
   method: "DELETE",

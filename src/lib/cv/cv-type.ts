@@ -1,4 +1,4 @@
-import type { CvAnalysis } from "@/lib/cv/analyze";
+import { analyzeCvText, type CvAnalysis } from "@/lib/cv/analyze";
 import { cvProfile } from "@/lib/cv/profile";
 
 export const CV_TYPES = ["TECH", "REGULAR"] as const;
@@ -24,8 +24,9 @@ export function resolveCvType(text: string, chosen?: string | null): CvType {
 }
 
 /** Tech keeps the ATS check. Regular keeps the parsed text and drops the ATS score. */
-export function applyCvType<T extends CvAnalysis>(analysis: T, cvType: CvType) {
+export function applyCvType(analysis: CvAnalysis, cvType: CvType) {
   if (cvType === "TECH") {
+    if (analysis.profile !== "tech") analysis = analyzeCvText(analysis.text, analysis.signals, "tech");
     return {
       cvType,
       text: analysis.text,

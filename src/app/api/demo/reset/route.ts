@@ -17,6 +17,8 @@ export async function POST() {
   const userId = auth.user.id;
   await prisma.$transaction(
     async (tx) => {
+      // The lock is released on commit or rollback, including on pooled connections.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('harbor-demo-reset'))`;
       await seedDemoApplications(tx, userId, maya);
       await seedMayaMatch(tx, userId);
     },

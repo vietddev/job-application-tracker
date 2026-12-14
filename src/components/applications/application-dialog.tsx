@@ -25,14 +25,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatSalary, todayInputValue } from "@/lib/format";
 import { CV_TOO_LARGE_MESSAGE, cvFileTooLarge, cvUploadErrorMessage, readUploadJson } from "@/lib/cv/limits";
 import {
-  SALARY_ORDER_MESSAGE,
+  SALARY_PERIOD_MESSAGE,
   formatMoneyInput,
   interpretSalaryFields,
-  salaryPeriodIn,
   type SalaryPeriod,
 } from "@/lib/salary";
 import { STAGE_META } from "@/lib/stages";
 import { STAGES, type ApplicationDTO, type Stage } from "@/lib/types";
+import type { CvType } from "@/lib/cv/cv-type";
 import type { CvFileDTO, CvSummary } from "@/lib/cv/files";
 
 type Draft = {
@@ -141,6 +141,7 @@ function ApplicationForm({
   onDelete: (application: ApplicationDTO) => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => fromApplication(application));
+  const [autoDated, setAutoDated] = useState(false);
   const [live, setLive] = useState(application);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -152,7 +153,7 @@ function ApplicationForm({
   const salary = interpretSalaryFields(draft.salaryMin, draft.salaryMax);
   const showMinError = attempted || touched.salaryMin;
   const showMaxError =
-    attempted || touched.salaryMax || (touched.salaryMin && salary.errors.salaryMax === SALARY_ORDER_MESSAGE);
+    attempted || touched.salaryMax || touched.salaryMin || salary.errors.salaryMax === SALARY_PERIOD_MESSAGE;
   const minError = showMinError ? salary.errors.salaryMin : undefined;
   const maxError = showMaxError ? salary.errors.salaryMax : undefined;
   const salaryPreview =
@@ -165,18 +166,18 @@ function ApplicationForm({
 
   /** "12.59€/h" works like in the importer: the number stays, the period picker follows. */
   function updateSalary(key: "salaryMin" | "salaryMax", value: string) {
-    const period = salaryPeriodIn(value);
-    setDraft((current) => ({ ...current, [key]: value, ...(period ? { salaryPeriod: period } : {}) }));
+    setDraft((current) => {
+      const updated = { ...current, [key]: value };
+      const { period } = interpretSalaryFields(updated.salaryMin, updated.salaryMax);
+      return { ...updated, salaryPeriod: period ?? current.salaryPeriod };
+    });
   }
 
   function updateStage(stage: Stage) {
-    setDraft((current) => {
-      if (application) return { ...current, stage };
-      // A new card moved off Wishlist gets today's date; moved back, an untouched today is cleared.
-      if (stage !== "WISHLIST" && !current.dateApplied) return { ...current, stage, dateApplied: todayInputValue() };
-      if (stage === "WISHLIST" && current.dateApplied === todayInputValue()) return { ...current, stage, dateApplied: "" };
-      return { ...current, stage };
-    });
+    const stamp = draft.stage === "WISHLIST" && stage !== "WISHLIST" && !draft.dateApplied;
+    const clear = autoDated && stage === "WISHLIST";
+    setAutoDated(stamp || (autoDated && !clear));
+    setDraft({ ...draft, stage, dateApplied: stamp ? todayInputValue() : clear ? "" : draft.dateApplied });
   }
 
   function payload() {
@@ -233,6 +234,9 @@ function ApplicationForm({
     onOpenChange(false);
   }
 
+  const matchCurrent = live && (live.cvFileId ?? "none") === draft.cvFileId &&
+    (live.jobDescription ?? "") === draft.jobDescription.trim() && live.role === draft.role.trim();
+
   async function checkMatch() {
     if (!application) return;
     setMatching(true);
@@ -256,27 +260,28 @@ function ApplicationForm({
     onUpdated(data.application);
   }
 
-  async function uploadCv(file: File) {
-    if (!live) return;
+  async function uploadCv(file: File, cvType: CvType | null) {
+    if (!live) return false;
     if (cvFileTooLarge(file.size)) {
       setError(CV_TOO_LARGE_MESSAGE);
-      return;
+      return false;
     }
     setUploading(true);
     setError(null);
     const body = new FormData();
     body.set("file", file);
     body.set("applicationId", live.id);
-    const response = await fetch("/api/cv", { method: "POST", body });
-    const data = await readUploadJson<{
+    if (cvType) body.set("cvType", cvType);
+    const response = await fetch("/api/cv", { method: "POST", body }).catch(() => null);
+    const data = response ? await readUploadJson<{
       error?: string;
       cv?: CvFileDTO;
       application?: ApplicationDTO | null;
-    }>(response);
+    }>(response) : null;
     setUploading(false);
-    if (!response.ok || !data?.cv) {
-      setError(cvUploadErrorMessage(response.status, data, "Couldn't read that file."));
-      return;
+    if (!response?.ok || !data?.cv) {
+      setError(cvUploadErrorMessage(response?.status ?? 0, data, "Couldn't read that file."));
+      return false;
     }
     setCvOptions((current) => [data.cv!, ...current.filter((item) => item.id !== data.cv!.id)]);
     update("cvFileId", data.cv.id);
@@ -285,6 +290,7 @@ function ApplicationForm({
       onUpdated(data.application);
     }
     toast.success("CV uploaded. The original file is not stored.");
+    return true;
   }
 
   return (
@@ -331,7 +337,10 @@ function ApplicationForm({
               id="dateApplied"
               type="date"
               value={draft.dateApplied}
-              onChange={(event) => update("dateApplied", event.target.value)}
+              onChange={(event) => {
+                setAutoDated(false);
+                update("dateApplied", event.target.value);
+              }}
               aria-describedby="dateApplied-hint"
             />
             <p id="dateApplied-hint" className="text-xs text-muted-foreground">
@@ -372,6 +381,7 @@ function ApplicationForm({
             <Select
               items={periodItems}
               value={draft.salaryPeriod}
+              disabled={Boolean(salary.period)}
               onValueChange={(value) => {
                 if (value) update("salaryPeriod", value as SalaryPeriod);
               }}
@@ -434,13 +444,13 @@ function ApplicationForm({
         </Field>
         {live ? (
           <MatchPanel
-            application={live}
+            application={matchCurrent ? live : { ...live, matchScore: null }}
             cvs={cvOptions}
             selectedCvId={draft.cvFileId}
             onCvChange={(cvFileId) => update("cvFileId", cvFileId)}
             onUpload={uploadCv}
             uploading={uploading}
-            details={live.matchDetails}
+            details={matchCurrent ? live.matchDetails : null}
             checkedAt={live.matchCheckedAt}
             pending={matching}
             onCheck={() => void checkMatch()}

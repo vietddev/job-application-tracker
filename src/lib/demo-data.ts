@@ -1,5 +1,5 @@
 import { extractKeywordsHeuristic } from "./ats/keywords";
-import { analyzeCvText } from "./cv/analyze";
+import { ANALYSIS_VERSION, analyzeCvText } from "./cv/analyze";
 import { scoreJobMatch } from "./cv/job-match";
 import type { Prisma, PrismaClient, Stage } from "../generated/prisma/client";
 
@@ -314,6 +314,9 @@ export async function seedMayaMatch(db: Db, userId: string) {
       mimeType: "application/pdf",
       sizeBytes: Buffer.byteLength(MAYA_CV),
       extractedText: analysis.text,
+      analysisVersion: ANALYSIS_VERSION,
+      autoType: true,
+      layoutSignals: { hasTable: true, multiColumn: false },
       sections: analysis.sections,
       issues: analysis.issues,
       overallScore: analysis.overallScore,

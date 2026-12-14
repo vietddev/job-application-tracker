@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     );
   }
 
-  await clearLoginFailures(email);
+  await clearLoginFailures(email, ip);
   await createSession(user.id);
   return NextResponse.json({
     user: { id: user.id, email: user.email, name: user.name },

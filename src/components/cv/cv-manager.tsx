@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import CvDetailLoading from "@/app/(app)/cv/[id]/loading";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CvTypeBadge, CvTypeToggle } from "@/components/cv/cv-type-toggle";
+import { CvUpload } from "@/components/cv/cv-upload";
+import { CvTypeBadge } from "@/components/cv/cv-type-toggle";
 import { JdScorePanel, type SavedJobCheck } from "@/components/cv/jd-score-panel";
 import type { CvType } from "@/lib/cv/cv-type";
 import { Button } from "@/components/ui/button";
@@ -19,62 +21,37 @@ import {
 } from "@/components/ui/alert-dialog";
 import { matchBadgeClass } from "@/lib/ats/score";
 import type { CvFileDTO, CvSummary } from "@/lib/cv/files";
-import { CV_TOO_LARGE_MESSAGE, cvFileTooLarge, cvUploadErrorMessage, readUploadJson } from "@/lib/cv/limits";
+import { cvUploadErrorMessage, readUploadJson } from "@/lib/cv/limits";
 import { cn } from "cn";
-
-const ACCEPT = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobCheck[] }) {
   const router = useRouter();
+  const [opening, startOpening] = useTransition();
+  function openCv(id: string) {
+    startOpening(() => router.push(`/cv/${id}`));
+  }
   const [uploading, setUploading] = useState(false);
-  const [typeChoice, setTypeChoice] = useState<CvType | null>(null);
-  const [pendingFile, setPendingFile] = useState<File | null>(null);
-  const [guess, setGuess] = useState<CvType | null>(null);
-  const [detecting, setDetecting] = useState(false);
   const [renaming, setRenaming] = useState<CvSummary | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleting, setDeleting] = useState<CvSummary | null>(null);
   const [busy, setBusy] = useState(false);
 
-  /** Read the file first so the type picker can show Harbor's guess before anything is saved. */
-  async function choose(file: File) {
-    if (cvFileTooLarge(file.size)) {
-      toast.error(CV_TOO_LARGE_MESSAGE);
-      return;
-    }
-    setPendingFile(file);
-    setGuess(null);
-    setDetecting(true);
-    const body = new FormData();
-    body.set("file", file);
-    const response = await fetch("/api/cv/detect", { method: "POST", body }).catch(() => null);
-    const data = response ? await readUploadJson<{ cvType?: CvType; error?: string }>(response) : null;
-    setDetecting(false);
-    if (!response?.ok || !data?.cvType) {
-      setPendingFile(null);
-      toast.error(cvUploadErrorMessage(response?.status ?? 0, data, "Couldn't read that file."));
-      return;
-    }
-    setGuess(data.cvType);
-  }
-
-  async function upload(file: File) {
+  async function upload(file: File, typeChoice: CvType | null) {
     setUploading(true);
     const body = new FormData();
     body.set("file", file);
     if (typeChoice) body.set("cvType", typeChoice);
-    const response = await fetch("/api/cv", { method: "POST", body });
-    const data = await readUploadJson<{ cv?: CvFileDTO; error?: string }>(response);
+    const response = await fetch("/api/cv", { method: "POST", body }).catch(() => null);
+    const data = response ? await readUploadJson<{ cv?: CvFileDTO; error?: string }>(response) : null;
     setUploading(false);
-    if (!response.ok || !data?.cv) {
-      toast.error(cvUploadErrorMessage(response.status, data, "Couldn't read that file."));
-      return;
+    if (!response?.ok || !data?.cv) {
+      toast.error(cvUploadErrorMessage(response?.status ?? 0, data, "Couldn't read that file."));
+      return false;
     }
-    setPendingFile(null);
-    setGuess(null);
     toast.success("CV checked");
-    router.push(`/cv/${data.cv.id}`);
+    openCv(data.cv.id);
     router.refresh();
+    return true;
   }
 
   async function rename(event: React.FormEvent) {
@@ -111,6 +88,8 @@ export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobC
     router.refresh();
   }
 
+  if (opening) return <CvDetailLoading />;
+
   return (
     <div className="space-y-5">
       <div>
@@ -126,64 +105,7 @@ export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobC
           Upload a CV
         </label>
         <p className="mt-1 text-xs text-muted-foreground">PDF or DOCX, up to 4 MB. Harbor reads it and guesses the type first, then checks it when you press Upload and check.</p>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <CvTypeToggle
-            value={typeChoice}
-            onChange={setTypeChoice}
-            disabled={uploading || detecting}
-            allowAuto
-            autoLabel={guess ? `Auto (${guess === "REGULAR" ? "Regular" : "Tech"})` : "Auto-detect"}
-          />
-          <p className="text-xs text-muted-foreground" aria-live="polite">
-            {detecting
-              ? "Reading the file…"
-              : guess
-                ? `Harbor thinks this is a ${guess === "REGULAR" ? "Regular" : "Tech"} CV. Pick the other type if that's wrong.`
-                : typeChoice
-                  ? "This type is used for the next upload."
-                  : "Harbor guesses Tech or Regular from the file, and you can change it before checking."}
-          </p>
-        </div>
-        {pendingFile && !detecting && guess && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-muted/60 px-3 py-2">
-            <p className="min-w-0 flex-1 truncate text-sm">
-              <span className="font-medium">{pendingFile.name}</span>
-              <span className="text-muted-foreground">
-                {" "}
-                · checks as {(typeChoice ?? guess) === "REGULAR" ? "Regular" : "Tech"}
-              </span>
-            </p>
-            <Button type="button" size="sm" disabled={uploading} onClick={() => void upload(pendingFile)}>
-              Upload and check
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={uploading}
-              onClick={() => {
-                setPendingFile(null);
-                setGuess(null);
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        )}
-        <input
-          id="cv-upload"
-          name="file"
-          type="file"
-          accept={ACCEPT}
-          disabled={uploading || detecting}
-          className="mt-3 block w-full cursor-pointer text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-primary-foreground disabled:cursor-not-allowed"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = "";
-            if (file) void choose(file);
-          }}
-        />
-        {uploading && <p className="mt-3 text-sm text-muted-foreground">Reading and checking…</p>}
+        <CvUpload uploading={uploading} onUpload={upload} />
       </form>
 
       <JdScorePanel
@@ -204,7 +126,7 @@ export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobC
             <li key={cv.id} className="flex flex-col rounded-xl bg-card p-4 ring-1 ring-foreground/10">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <Link href={`/cv/${cv.id}`} className="font-heading text-xl tracking-tight hover:text-primary">
+                  <Link href={`/cv/${cv.id}`} onNavigate={(event) => { event.preventDefault(); openCv(cv.id); }} className="font-heading text-xl tracking-tight hover:text-primary">
                     {cv.name}
                   </Link>
                   <div className="mt-1">
@@ -226,10 +148,10 @@ export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobC
               <p className="mt-1 text-sm text-muted-foreground">{cv.originalFilename}</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Uploaded{" "}
-                {new Date(cv.createdAt).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })}
+                {new Date(cv.createdAt).toLocaleDateString("en", { timeZone: "Europe/Helsinki", month: "short", day: "numeric", year: "numeric" })}
               </p>
               <div className="mt-4 flex flex-wrap gap-1">
-                <Link href={`/cv/${cv.id}`} className="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm font-medium hover:bg-muted">
+                <Link href={`/cv/${cv.id}`} onNavigate={(event) => { event.preventDefault(); openCv(cv.id); }} className="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm font-medium hover:bg-muted">
                   Open
                 </Link>
                 <Button

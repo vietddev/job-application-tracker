@@ -162,6 +162,14 @@ export function isVagueBullet(text: string) {
   return WEAK_OPENING.test(text.trim()) || VAGUE_WORDING.test(text);
 }
 
+/** Count a quantity or scale, excluding dates, placeholders, versions and product codes. */
+export function hasMetric(text: string) {
+  const cleaned = text.normalize("NFKC")
+    .replace(/\b(?:v(?:ersion)?\s*\d+(?:\.\d+)*|(?:python|node|java|react|typescript|sql server)\s+\d+(?:\.\d+)*)\b/gi, " ")
+    .replace(/\[[^\]]*\]|\b(?:19|20)\d{2}\b|\b\d{1,2}[/-]\d{1,2}(?:[/-]\d+)?\b/g, " ");
+  return /(?<![\p{L}\p{N}_.-])\p{N}+(?:[.,]\p{N}+)?(?:%|[x×]|ms|[km])?(?![\p{L}\p{N}_])/iu.test(cleaned);
+}
+
 export function scoreBullet(text: string) {
   const trimmed = text.trim();
   if (!trimmed) return 0;
@@ -171,7 +179,8 @@ export function scoreBullet(text: string) {
   const words = trimmed.split(/\s+/).length;
   if (words >= 8 && words <= 28) score += 20;
   else if (words >= 5 && words <= 35) score += 10;
-  if (/\d|\[X%?\]|\[N\]|\[#\]/.test(trimmed)) score += 15;
+  if (hasMetric(trimmed)) score += 15;
+  if (words >= 6 && new Set(trimmed.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean)).size < 4) return 0;
   return clampScore(score);
 }
 

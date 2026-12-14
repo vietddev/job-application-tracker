@@ -1,6 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import { resolveCvLink } from "@/lib/cv/link";
 import { parseMatchDetails } from "@/lib/cv/job-match";
+import { todayInputValue } from "@/lib/format";
 import { salaryOverlaps } from "@/lib/filters";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber, moneyToDecimalString, type SalaryPeriod } from "@/lib/salary";
@@ -165,6 +166,31 @@ async function owned(userId: string, id: string) {
   return prisma.application.findFirst({ where: { id, userId } });
 }
 
+type ApplicationEdit = Prisma.ApplicationUncheckedUpdateManyInput & {
+  role: string;
+  jobDescription?: string | null;
+  cvFileId?: string | null;
+};
+
+/** Compare scoring inputs at write time. CSV updates leave the CV and posting untouched. */
+export async function saveApplicationEdit(
+  db: Pick<Prisma.TransactionClient, "application">,
+  userId: string,
+  id: string,
+  data: ApplicationEdit,
+) {
+  const { role, jobDescription, cvFileId } = data;
+  const preserved = await db.application.updateMany({
+    where: { id, userId, role, jobDescription, cvFileId },
+    data,
+  });
+  if (preserved.count) return preserved;
+  return db.application.updateMany({
+    where: { id, userId },
+    data: { ...data, matchScore: null, matchDetails: Prisma.DbNull, matchCheckedAt: null },
+  });
+}
+
 export async function updateApplication(
   userId: string,
   id: string,
@@ -173,7 +199,7 @@ export async function updateApplication(
 ) {
   const dateApplied = toDateOrNull(input.dateApplied);
 
-  const data: Prisma.ApplicationUncheckedUpdateManyInput = {
+  const data: ApplicationEdit = {
     company: input.company,
     role: input.role,
     jobUrl: input.jobUrl,
@@ -184,23 +210,11 @@ export async function updateApplication(
   };
 
   if (extras) {
-    const current = await owned(userId, id);
-    if (!current) return null;
-    const link = await resolveCvLink(userId, extras.cvFileId);
-    const jobDescription = extras.jobDescription.trim() ? extras.jobDescription.trim() : null;
-    data.jobDescription = jobDescription;
-    data.cvFileId = link;
-    if ((current.jobDescription ?? null) !== jobDescription || (current.cvFileId ?? null) !== link) {
-      data.matchScore = null;
-      data.matchDetails = Prisma.DbNull;
-      data.matchCheckedAt = null;
-    }
+    data.cvFileId = await resolveCvLink(userId, extras.cvFileId);
+    data.jobDescription = extras.jobDescription.trim() || null;
   }
 
-  const result = await prisma.application.updateMany({
-    where: { id, userId },
-    data,
-  });
+  const result = await saveApplicationEdit(prisma, userId, id, data);
   if (result.count !== 1) return null;
   const row = await owned(userId, id);
   return row ? toDTO(row) : null;
@@ -213,8 +227,7 @@ export async function getApplication(userId: string, id: string) {
 
 /** Today's calendar date in Helsinki, as a UTC-midnight Date for the DATE column. */
 function helsinkiToday() {
-  const iso = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Helsinki" }).format(new Date());
-  return parseISODate(iso);
+  return parseISODate(todayInputValue());
 }
 
 export async function updateApplicationStage(userId: string, id: string, stage: Stage) {

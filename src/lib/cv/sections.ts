@@ -16,19 +16,24 @@ export const SECTION_LABELS: Record<CvSectionKey, string> = {
 const STANDARD_HEADINGS: CvSectionKey[] = ["summary", "experience", "education", "skills"];
 
 const HEADING_PATTERNS: Record<CvSectionKey, RegExp> = {
-  contact: /^(contact|contact information|contact info|personal details|personal information|personal info)$/i,
+  contact: /^(contact|contact information|contact info|personal details|personal information|personal info|contact details|yhteystiedot|kontakt|kontaktuppgifter|contacto|lien he|联系方式|الاتصال)$/i,
   summary:
-    /^(summary|professional summary|career summary|profile|professional profile|about|about me|objective|career objective|yhteenveto|profiili|sammanfattning)$/i,
+    /^(summary|professional summary|career summary|profile|professional profile|about|about me|objective|career objective|yhteenveto|profiili|sammanfattning|personal statement|career profile|tiivistelma|profil|resumen|tom tat|个人简介|ملخص)$/i,
   experience:
-    /^(experience|work experience|professional experience|employment|employment history|work history|relevant experience|professional history|tyokokemus|kokemus|arbetslivserfarenhet|arbetserfarenhet)$/i,
-  education: /^(education|academic background|academics|education and training|koulutus|utbildning)$/i,
-  projects: /^(projects|personal projects|selected projects|side projects|key projects|projektit|projekt)$/i,
+    /^(experience|work experience|professional experience|employment|employment history|work history|relevant experience|professional history|tyokokemus|kokemus|arbetslivserfarenhet|arbetserfarenhet|volunteer experience|volunteering|volunteer work|internships?|vapaaehtoistyo|berufserfahrung|experience professionnelle|experiencia|kinh nghiem|工作经验|الخبرة)$/i,
+  education: /^(education|academic background|academics|education and training|koulutus|utbildning|academic qualifications|qualifications|courses|coursework|opinnot|ausbildung|formation|educacion|hoc van|教育背景|التعليم)$/i,
+  projects: /^(projects|personal projects|selected projects|side projects|key projects|projektit|projekt|portfolio|project experience|hackathons?|projekte|projets|proyectos|du an|项目|المشاريع)$/i,
   skills:
-    /^(skills|technical skills|core skills|core competencies|competencies|technologies|tools|technical tools|skills and tools|taidot|osaaminen|kielitaito|certificates|certifications|licences|licenses|kortit|sertifikaatit|patevyydet|kompetenser|fardigheter)$/i,
+    /^(skills|technical skills|core skills|core competencies|competencies|technologies|tools|technical tools|skills and tools|taidot|osaaminen|kielitaito|certificates|certifications|licences|licenses|kortit|sertifikaatit|patevyydet|kompetenser|fardigheter|tech stack|languages|kielet|sprak|kenntnisse|competences|habilidades|ky nang|技能|المهارات)$/i,
 };
 
-const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
-const PHONE = /(?:\+?\d[\d\s().-]{7,}\d)/;
+const EMAIL = /[A-Z0-9._%+-]{1,128}@[A-Z0-9.-]{1,255}\.[A-Z]{2,}/i;
+const PHONE = /(?:\+?\d[\d \t().-]{5,}\d)/g;
+const URL_OR_EMAIL = /(?:\S{1,128}@\S+|(?:https?:\/\/|www\.)\S+|\b[\w.-]{1,255}\.(?:com|org|io|net|fi|dev|app)\/\S*)/gi;
+
+export function stripContactFields(line: string) {
+  return line.replace(URL_OR_EMAIL, " ").trim();
+}
 
 export const sectionBodySchema = z.object({
   found: z.boolean(),
@@ -59,7 +64,7 @@ export type PositionedText = {
   y: number;
 };
 
-const BULLET = /^\s*(?:[•●▪◦\-\*\u2022\u25E6]|\d{1,2}[.)])\s+(\S.*)$/;
+export const BULLET = /^\s*(?:[•●▪◦►‣➤✓→·○■✔]\s*|(?:[-*+–—]|\d{1,3}[.)]|\(\d{1,3}\))\s+)(\S.*)$/;
 
 export function emptySections(): CvSections {
   return {
@@ -77,18 +82,32 @@ export function normalizeNewlines(text: string) {
 }
 
 export function wordCount(text: string) {
-  const words = text.trim().match(/[A-Za-z0-9\u00C0-\u024F][A-Za-z0-9\u00C0-\u024F+.#-]*/g);
+  if (/[\p{Script=Han}\p{Script=Thai}\p{Script=Hiragana}]/u.test(text)) {
+    const segments = new Intl.Segmenter(undefined, { granularity: "word" }).segment(text);
+    let count = 0;
+    for (const segment of segments) if (segment.isWordLike) count++;
+    return count;
+  }
+  const words = text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}+.#-]*/gu);
   return words?.length ?? 0;
 }
 
 export function hasContactSignal(text: string) {
-  return EMAIL.test(text) || PHONE.test(text);
+  if (EMAIL.test(text)) return true;
+  return (text.match(PHONE) ?? []).some((candidate) => {
+    const digits = candidate.replace(/\D/g, "");
+    if (digits.length < 7 || digits.length > 15) return false;
+    if (/^(?:19|20)\d{2}\s*[-. ]\s*(?:(?:19|20)\d{2}|\d{1,2}[-. ]\d{1,2})$/.test(candidate)) return false;
+    if (/^\d{1,2}[-. ]\d{1,2}[-. ]\d{4}$/.test(candidate)) return false;
+    return /[+ ()-]/.test(candidate) || /^0\d{7,}$/.test(candidate);
+  });
 }
 
 export function normalizeHeading(line: string) {
-  return line
+  return line.trim()
+    .replace(/^(?:\d+[.)]|\p{Extended_Pictographic})\s+/u, "")
     .replace(/^#{1,6}\s*/, "")
-    .replace(/[:：]\s*$/, "")
+    .replace(/[:：—–]\s*$/, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -98,53 +117,56 @@ function foldHeading(value: string) {
 }
 
 export function matchHeading(line: string): CvSectionKey | null {
+  if (line.length > 120) return null;
   const cleaned = foldHeading(normalizeHeading(line));
   if (!cleaned || cleaned.length > 40) return null;
   if (cleaned.split(" ").length > 5) return null;
-  if (BULLET.test(line)) return null;
+
   for (const key of SECTION_KEYS) {
     if (HEADING_PATTERNS[key].test(cleaned)) return key;
   }
   return null;
 }
 
+/** Preserve the original heading as provenance even when several sections share a bucket. */
+export function sectionLines(text: string) {
+  let key: CvSectionKey | null = null;
+  let heading: string | null = null;
+  const rows: { key: CvSectionKey | null; heading: string | null; body: string; line: number }[] = [];
+  for (const [index, raw] of normalizeNewlines(text).split("\n").entries()) {
+    const line = raw.trim();
+    const prefix = /^([^:：]{1,48})[:：]\s*(.+)$/.exec(line);
+    const section = matchHeading(prefix?.[1] ?? line);
+    if (section) {
+      key = section;
+      heading = normalizeHeading(prefix?.[1] ?? line);
+    }
+    const body = section ? prefix?.[2] ?? "" : line;
+    rows.push({ key, heading, body, line: index + 1 });
+  }
+  return rows;
+}
+
 export function detectSections(text: string): CvSections {
   const sections = emptySections();
   const buckets: Record<CvSectionKey, string[]> = {
-    contact: [],
-    summary: [],
-    experience: [],
-    education: [],
-    projects: [],
-    skills: [],
+    contact: [], summary: [], experience: [], education: [], projects: [], skills: [],
   };
-  const preamble: string[] = [];
-  let current: CvSectionKey | null = null;
-
-  for (const line of normalizeNewlines(text).split("\n")) {
-    const heading = matchHeading(line);
-    if (heading) {
-      current = heading;
-      sections[heading].found = true;
-      sections[heading].heading = normalizeHeading(line);
-      continue;
+  const rows = sectionLines(text);
+  for (const { key, heading, body } of rows) {
+    if (key) {
+      sections[key].heading ??= heading;
+      buckets[key].push(body);
     }
-    if (current) buckets[current].push(line);
-    else preamble.push(line);
+    if (key !== "contact" && hasContactSignal(body)) buckets.contact.push(body);
   }
-
   for (const key of SECTION_KEYS) {
-    sections[key].text = buckets[key].join("\n").trim();
+    const section = sections[key];
+    section.text = buckets[key].join("\n").trim();
+    const words = section.text.toLowerCase().match(/\p{L}[\p{L}\p{M}+#]*/gu) ?? [];
+    section.found = key === "contact" ? hasContactSignal(section.text)
+      : words.length > 0 && (words.length < 4 || new Set(words).size > 1);
   }
-
-  const pre = preamble.join("\n").trim();
-  if (!sections.contact.found && hasContactSignal(pre)) {
-    sections.contact.found = true;
-    sections.contact.text = pre;
-  } else if (sections.contact.found && !sections.contact.text && pre && hasContactSignal(pre)) {
-    sections.contact.text = pre;
-  }
-
   return sections;
 }
 
@@ -154,16 +176,20 @@ export function missingStandardHeadings(sections: CvSections) {
 
 export function extractBullets(text: string): CvBullet[] {
   const bullets: CvBullet[] = [];
-  normalizeNewlines(text)
-    .split("\n")
-    .forEach((line, index) => {
-      const match = BULLET.exec(line);
-      if (!match) return;
-      const body = match[1].trim();
-      if (body.length < 2) return;
-      bullets.push({ line: index + 1, text: body });
-    });
-  return bullets;
+  let active: CvBullet | undefined;
+  for (const [index, line] of normalizeNewlines(text).split("\n").entries()) {
+    const match = BULLET.exec(line);
+    if (match) {
+      active = { line: index + 1, text: match[1].trim() };
+      bullets.push(active);
+    } else if (active && !/[.!?]$/.test(active.text) && !matchHeading(line) &&
+      /^(?:\s+\S|[\p{Ll}\p{N}])/u.test(line) && !hasContactSignal(line)) {
+      active.text += " " + line.trim();
+    } else {
+      active = undefined;
+    }
+  }
+  return bullets.filter((item) => item.text.length > 1);
 }
 
 function rangeOverlap(left: [number, number], right: [number, number]) {
@@ -176,20 +202,35 @@ function rangeOverlap(left: [number, number], right: [number, number]) {
   return overlap / shorter;
 }
 
-/** Two clusters of text that share a vertical band, typical of a two-column PDF. */
-export function looksLikeMultiColumn(items: PositionedText[]) {
-  const usable = items.filter((item) => item.text.trim().length >= 2);
-  if (usable.length < 12) return false;
-  const left = usable.filter((item) => item.x < 270);
-  const right = usable.filter((item) => item.x >= 310);
-  if (left.length < 6 || right.length < 6) return false;
-  const leftYs = left.map((item) => item.y);
-  const rightYs = right.map((item) => item.y);
-  const overlap = rangeOverlap(
-    [Math.min(...leftYs), Math.max(...leftYs)],
-    [Math.min(...rightYs), Math.max(...rightYs)],
-  );
-  return overlap >= 0.45;
+/** A sidebar has its own vertical flow. Aligned dates and short right-edge labels do not. */
+export function columnBoundary(items: PositionedText[], pageWidth = 612) {
+  const usable = items.filter((item) => item.text.trim().length > 1);
+  const left = usable.filter((item) => item.x < pageWidth * 0.3);
+  if (left.length < 4) return null;
+  const columns = new Map<number, PositionedText[]>();
+  for (const item of usable) {
+    if (item.x < pageWidth * 0.34 || item.x > pageWidth * 0.84) continue;
+    if (/^(?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|present|current|now|[. ,/–—-])+$/i.test(item.text.trim().slice(0, 40))) continue;
+    const bin = Math.round(item.x / (pageWidth * 0.025));
+    const group = columns.get(bin) ?? [];
+    group.push(item);
+    columns.set(bin, group);
+  }
+  const span = (lines: PositionedText[]): [number, number] =>
+    lines.reduce<[number, number]>(([lo, hi], item) => [Math.min(lo, item.y), Math.max(hi, item.y)], [Infinity, -Infinity]);
+  const leftSpan = span(left);
+  for (const right of columns.values()) {
+    if (new Set(right.map((item) => Math.round(item.y))).size < 4) continue;
+    if (rangeOverlap(leftSpan, span(right)) < 0.3) continue;
+    const distinct = new Set(right.map((item) => item.text.trim()));
+    const content = right.some((item) => matchHeading(item.text) || BULLET.test(item.text) || wordCount(item.text) >= 4);
+    if (content || (distinct.size >= 4 && right[0].x < pageWidth * 0.68)) return right[0].x - pageWidth * 0.02;
+  }
+  return null;
+}
+
+export function looksLikeMultiColumn(items: PositionedText[], pageWidth?: number) {
+  return columnBoundary(items, pageWidth) != null;
 }
 
 /** Short non-bullet lines, or lines with a wide interior gap, when positions are unavailable. */

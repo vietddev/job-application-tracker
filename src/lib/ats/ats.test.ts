@@ -69,7 +69,7 @@ describe("keyword matcher", () => {
       "The industry is nearing a shift. Higher impact is expected.",
       "Previous teams were especially active.",
       "Requirements",
-      "- Development of production features",
+      "- Software development of production features",
       "- TypeScript",
     ].join("\n");
     const cv = "Software developer who developed internal tools and shipped them.";

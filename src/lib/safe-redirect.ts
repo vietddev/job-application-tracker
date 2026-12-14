@@ -16,7 +16,7 @@ export function safeRedirectPath(value: string | string[] | null | undefined): s
   } catch {
     return DEFAULT_PATH;
   }
-  if (url.origin !== BASE) return DEFAULT_PATH;
+  if (url.origin !== BASE || url.pathname.startsWith("//")) return DEFAULT_PATH;
   if (url.pathname === "/login" || url.pathname.startsWith("/login/") || url.pathname === "/signup") return DEFAULT_PATH;
   return url.pathname + url.search + url.hash;
 }

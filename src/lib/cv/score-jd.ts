@@ -1,4 +1,4 @@
-import { extractKeywordsHeuristic, isJobSkill } from "@/lib/ats/keywords";
+import { isJobSkill } from "@/lib/ats/keywords";
 import type { CvType } from "@/lib/cv/cv-type";
 import { scoreJobMatch, type MatchDetails } from "@/lib/cv/job-match";
 import type { CvSections } from "@/lib/cv/sections";
@@ -42,7 +42,7 @@ export function topKeywordFixes(details: MatchDetails): JdFix[] {
   return skills.map((keyword) => ({
     id: keyword.toLowerCase(),
     title: `Missing ${keyword}`,
-    detail: `This job asks for ${keyword}, and Harbor did not find it in the CV.`,
+    detail: `The posting mentions ${keyword}. Harbor did not find it in a supporting CV statement. Include it only if accurate.`,
   }));
 }
 
@@ -55,11 +55,9 @@ export function scoreCvAgainstJob(input: {
   targetRole?: string;
   regular?: boolean;
 }) {
-  const keywords = extractKeywordsHeuristic(input.jobDescription);
   const details = scoreJobMatch({
     text: input.text,
     experienceText: input.experienceText,
-    keywords,
     targetRole: input.targetRole?.trim() ?? "",
     overallScore: input.regular ? 0 : input.overallScore,
     keywordSource: "heuristic",

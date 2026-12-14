@@ -9,6 +9,7 @@ import {
   TECH_FIELD,
 } from "@/lib/ats/lexicon";
 import { indexText, keywordMatches } from "@/lib/ats/text";
+import { sectionLines, stripContactFields } from "@/lib/cv/sections";
 
 export type CvProfile = "tech" | "service";
 
@@ -63,6 +64,10 @@ function plain(text: string) {
 }
 
 export function cvProfile(text: string): CvProfile {
+  const rows = sectionLines(text).filter((row) => row.key !== "contact");
+  const work = plain(rows.filter((row) => row.key === "experience").map((row) => stripContactFields(row.body)).join("\n"));
+  if (SERVICE_TITLE.test(work) && !TECH_TITLE.test(work)) return "service";
+  text = rows.map((row) => stripContactFields(row.body)).join("\n");
   const scores = fieldScores(text);
   const service = scores.hospitality + scores.retail + scores.cleaning + scores.logistics;
   const lower = plain(text);

@@ -44,6 +44,6 @@ describe("Finnish word forms", () => {
     for (const expected of ["Finnish", "Weekends", "Customer Service", "Cash Handling", "Hygiene Passport"]) {
       assert.ok(result.details.matchedKeywords.includes(expected), expected);
     }
-    assert.ok(result.details.score >= 70, String(result.details.score));
+    assert.ok(result.details.score != null && result.details.score >= 70, String(result.details.score));
   });
 });

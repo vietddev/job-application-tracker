@@ -5,7 +5,7 @@ import { MAX_IMPORT_ROWS } from "@/lib/csv/parse-csv";
 import { toApplicationInput } from "@/lib/csv/rows";
 import { prisma } from "@/lib/prisma";
 import { moneyToDecimalString } from "@/lib/salary";
-import { toDateOrNull } from "@/lib/applications";
+import { saveApplicationEdit, toDateOrNull } from "@/lib/applications";
 import type { ApplicationInput } from "@/lib/validators";
 
 const importRowSchema = z.object({
@@ -92,10 +92,7 @@ export async function importApplications(userId: string, rows: ImportRow[]) {
             stage: item.value.stage,
           };
           if (item.action === "update") {
-            const result = await tx.application.updateMany({
-              where: { id: item.existingId, userId },
-              data,
-            });
+            const result = await saveApplicationEdit(tx, userId, item.existingId, data);
             if (result.count !== 1) throw new NotOwnedError();
             updated += 1;
           } else {

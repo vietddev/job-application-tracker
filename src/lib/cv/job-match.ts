@@ -1,7 +1,11 @@
 import { z } from "zod";
-import { keywordCoverage, keywordImportance, matchKeywordList } from "@/lib/ats/keywords";
+import { extractRequirements, keywordImportance } from "@/lib/ats/keywords";
+import { evidenceClauses, evidenceFor, titleCoverage } from "@/lib/ats/evidence";
+import { limitedLanguageSupport } from "@/lib/cv/issues";
 import { fieldAlignment } from "@/lib/cv/profile";
-import { FLUFF, STOPWORDS, indexText, tokenize } from "@/lib/ats/text";
+import { sameConcept } from "@/lib/ats/text";
+
+export const REGULAR_WEIGHTS = { keywords: 100, experience: 0, quality: 0 } as const;
 
 export const MATCH_WEIGHTS = {
   keywords: 50,
@@ -18,15 +22,24 @@ export const matchBreakdownSchema = z.object({
 });
 
 export const matchDetailsSchema = z.object({
-  score: z.number().int().min(0).max(100),
+  score: z.number().int().min(0).max(100).nullable(),
   label: z.literal(FIT_LABEL),
-  version: z.literal(2),
+  version: z.union([z.literal(2), z.literal(3)]),
+  reason: z.string().optional(),
+  review: z.array(z.string()).optional(),
+  evidence: z.array(z.object({
+    term: z.string(),
+    priority: z.enum(["required", "standard", "optional"]),
+    line: z.number().int().nullable(),
+    section: z.string().nullable(),
+    note: z.string().nullable(),
+    credit: z.number().min(0).max(1),
+  })).optional(),
   breakdown: matchBreakdownSchema,
-  weights: z.object({
-    keywords: z.literal(50),
-    experience: z.literal(30),
-    quality: z.literal(20),
-  }),
+  weights: z.union([
+    z.object({ keywords: z.literal(50), experience: z.literal(30), quality: z.literal(20) }),
+    z.object({ keywords: z.literal(100), experience: z.literal(0), quality: z.literal(0) }),
+  ]),
   matchedKeywords: z.array(z.string()),
   missingKeywords: z.array(z.string()),
   highlightedMissing: z.array(z.string()),
@@ -39,45 +52,6 @@ export type MatchDetails = z.infer<typeof matchDetailsSchema>;
 
 function clamp(value: number) {
   return Math.max(0, Math.min(100, Math.round(value)));
-}
-
-export function experienceRelevance(
-  experienceText: string,
-  keywords: string[],
-  targetRole: string,
-  jobDescription = "",
-) {
-  const experience = indexText(experienceText);
-  if (experience.tokens.length === 0) return 0;
-  const coverage = keywordCoverage(keywords, experience);
-  const roleTokens = tokenize(targetRole).filter(
-    (token) => token.length >= 3 && !STOPWORDS.has(token) && !FLUFF.has(token),
-  );
-  const titleScore =
-    roleTokens.length === 0
-      ? coverage
-      : roleTokens.filter((token) => keywordCoverage([token], experience) > 0).length / roleTokens.length;
-  const alignment = fieldAlignment(experienceText, `${targetRole}\n${jobDescription}`);
-  if (keywords.length === 0) {
-    return clamp(((alignment ?? titleScore) * 0.7 + titleScore * 0.3) * 100);
-  }
-  if (alignment == null) return clamp((0.7 * coverage + 0.3 * titleScore) * 100);
-  return clamp((0.45 * coverage + 0.2 * titleScore + 0.35 * alignment) * 100);
-}
-
-export function termCount(haystack: string, term: string) {
-  const source = haystack.toLowerCase();
-  const needle = term.toLowerCase().trim();
-  if (!needle) return 0;
-  let count = 0;
-  let index = 0;
-  while (index < source.length) {
-    const at = source.indexOf(needle, index);
-    if (at < 0) break;
-    count += 1;
-    index = at + Math.max(needle.length, 1);
-  }
-  return count;
 }
 
 /**
@@ -94,36 +68,75 @@ export function highlightMissing(missing: string[], jobDescription: string) {
 export function scoreJobMatch(input: {
   text: string;
   experienceText: string;
-  keywords: string[];
+  keywords?: string[];
   targetRole: string;
   overallScore: number;
   keywordSource: "ai" | "heuristic";
   jobDescription: string;
-  /** Regular CVs have no ATS quality score. Keyword and experience weights are scaled to 100. */
+  /** Regular CVs use only evidence-backed keyword coverage. */
   omitQuality?: boolean;
 }): MatchDetails {
-  const { matched, missing } = matchKeywordList(input.keywords, input.text);
+  const { requirements, review } = extractRequirements(input.jobDescription);
+  const clauses = evidenceClauses(input.text);
+  const reason = !requirements.length
+    ? "No usable job requirements found. Include the skills or qualifications the role needs."
+    : !/[\p{L}]/u.test(input.text) ? "No readable CV text. Try a text PDF or DOCX."
+    : limitedLanguageSupport(input.text) ? "Harbor read this CV but cannot reliably match this language." : undefined;
+  const matched: string[] = [];
+  const missing: string[] = [];
+  let total = 0;
+  let coverage = 0;
+  let work = 0;
+  const labels = input.keywords ?? [];
+  const order = new Map(labels.map((label, index) => [label.toLowerCase(), index]));
+  const ordered = requirements.slice().sort((a, b) =>
+    (order.get(a.term.toLowerCase()) ?? Infinity) - (order.get(b.term.toLowerCase()) ?? Infinity),
+  );
+  const evidence = ordered.map((req) => {
+    const term = input.keywords?.find((key) => sameConcept(req.term, key)) ?? req.term;
+    const hit = reason ? null : evidenceFor(req, clauses);
+    const weight = req.priority === "required" ? 3 : req.priority === "optional" ? 1 : 2;
+    total += weight;
+    coverage += weight * (hit?.credit ?? 0);
+    work += weight * (hit?.work ?? 0);
+    if (!reason) (hit ? matched : missing).push(term);
+    return {
+      term, priority: req.priority, line: hit?.line ?? null, section: hit?.section ?? null,
+      note: hit?.note ?? null, credit: hit?.credit ?? 0,
+    };
+  });
+  const title = titleCoverage(input.targetRole, clauses);
+  const workRatio = total ? work / total : 0;
+  const applied = clauses.filter((row) => row.key === "experience" || row.key === "projects");
+  const alignment = !input.omitQuality && work > 0 ? fieldAlignment(
+    applied.map((row) => row.clause).join("\n"),
+    [input.targetRole, ...requirements.map(({ term }) => term)].join("\n"),
+  ) : null;
+  const relevance = title == null ? workRatio : 0.8 * workRatio + 0.2 * title;
+  const weights = input.omitQuality ? REGULAR_WEIGHTS : MATCH_WEIGHTS;
   const breakdown: MatchBreakdown = {
-    keywords: input.keywords.length === 0 ? 0 : clamp((matched.length / input.keywords.length) * 100),
-    experience: experienceRelevance(input.experienceText, input.keywords, input.targetRole, input.jobDescription),
+    keywords: total ? clamp(100 * coverage / total) : 0,
+    experience: input.omitQuality ? 0 : clamp(100 * (alignment == null ? relevance : 0.65 * relevance + 0.35 * alignment)),
     quality: input.omitQuality ? 0 : clamp(input.overallScore),
   };
-  // Regular CVs are read by people, not an ATS: the score is plain keyword coverage of the ad.
-  const weighted = input.omitQuality
-    ? breakdown.keywords
-    : (breakdown.keywords * MATCH_WEIGHTS.keywords +
-        breakdown.experience * MATCH_WEIGHTS.experience +
-        breakdown.quality * MATCH_WEIGHTS.quality) /
-      100;
+  const weighted = (breakdown.keywords * weights.keywords + breakdown.experience * weights.experience +
+    breakdown.quality * weights.quality) / 100;
+  const highlightedMissing = (["required", "standard", "optional"] as const)
+    .flatMap((priority) => highlightMissing(evidence.filter((entry) =>
+      entry.priority === priority && missing.includes(entry.term),
+    ).map((entry) => entry.term), input.jobDescription)).slice(0, 3);
   return {
-    score: clamp(weighted),
+    score: reason ? null : clamp(weighted),
+    ...(reason && { reason }),
+    evidence: reason ? [] : evidence,
+    review,
     label: FIT_LABEL,
-    version: 2,
+    version: 3,
     breakdown,
-    weights: MATCH_WEIGHTS,
+    weights,
     matchedKeywords: matched,
     missingKeywords: missing,
-    highlightedMissing: highlightMissing(missing, input.jobDescription),
+    highlightedMissing,
     keywordSource: input.keywordSource,
   };
 }

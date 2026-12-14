@@ -395,6 +395,7 @@ export const FLUFF = new Set([
  * Each group is stored already tokenised so "Node.js" and "CI/CD" line up with tokenize().
  */
 const SYNONYM_GROUPS: string[][] = [
+  ["phd", "ph.d", "doctoral degree", "doctorate"],
   ["javascript", "js"],
   ["typescript", "ts"],
   ["kubernetes", "k8s"],
@@ -422,7 +423,7 @@ const SYNONYM_GROUPS: string[][] = [
   ["object-oriented programming", "object oriented programming", "oop"],
   ["a/b testing", "ab testing", "a b testing"],
   ["c++", "cplusplus"],
-  ["c#", "csharp"],
+  ["c#", "csharp", "c sharp"],
   ["golang", "go lang"],
   ["nodejs", "node js"],
   ["rest", "rest api", "restful", "restful api"],
@@ -489,7 +490,8 @@ export function normalizeRaw(text: string) {
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .replace(/ci\/cd/g, "cicd")
-    .replace(/c\+\+/g, "cplusplus")
+    .replace(/c\+\+\d*/g, "cplusplus")
+    .replace(/\bpython\d+(?:\.\d+)?\b/g, "python")
     .replace(/c#/g, "csharp")
     .replace(/node\.js/g, "nodejs")
     .replace(/react\.js/g, "reactjs")
@@ -557,16 +559,18 @@ export function stemVariants(raw: string) {
     for (const word of group ?? []) variants.add(word);
   }
   const list = [...variants];
+  if (stemCache.size >= 10000) stemCache.clear();
   stemCache.set(token, list);
   return list;
 }
 
 export function tokensShareStem(left: string, right: string) {
+  if (left === right) return true;
   const leftCanonical = LEMMA_CANONICAL.get(left.toLowerCase());
   const rightCanonical = LEMMA_CANONICAL.get(right.toLowerCase());
   if (leftCanonical && leftCanonical === rightCanonical) return true;
-  const rightVariants = new Set(stemVariants(right));
-  return stemVariants(left).some((variant) => rightVariants.has(variant));
+  const rightVariants = stemVariants(right);
+  return stemVariants(left).some((variant) => rightVariants.includes(variant));
 }
 
 export type TextIndex = {
@@ -681,4 +685,17 @@ export function requirementsText(jobDescription: string) {
     if (capturing) kept.push(trimmed);
   }
   return kept.join("\n");
+}
+
+/** Keep shared lists intact, but separate independently qualified skills on one line. */
+export function qualificationGroups(line: string) {
+  const parts = line.split(/\s*(?:,|\band\b|&)\s*/i);
+  if (parts.length === 1) return [line];
+  const level = /\b[ABC][12]\b/i;
+  const duration = /\b\d+(?:\.\d+)?\+?\s*(?:years?|yrs?|months?|weeks?|days?|vuotta)\b/i;
+  if (parts.some((part) => level.test(part)) ||
+      parts.slice(0, -1).some((part) => duration.test(part))) {
+    return parts.filter(Boolean);
+  }
+  return [line];
 }

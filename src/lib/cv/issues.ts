@@ -13,6 +13,7 @@ import {
 
 export const ISSUE_CODES = [
   "no_text",
+  "language_support",
   "multi_column",
   "tables_or_odd_characters",
   "missing_headings",
@@ -40,7 +41,12 @@ export type ExtractSignals = {
 const ODD_CHARACTERS = /[\uFFFD\u0000-\u0008\u000B\u000C\u000E-\u001F\u2500-\u259F]/;
 
 export function hasExtractableText(text: string) {
-  return wordCount(text) >= 12;
+  return wordCount(text) > 0;
+}
+
+export function limitedLanguageSupport(text: string) {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  return letters.length > 0 && letters.filter((letter) => /\p{Script=Latin}/u.test(letter)).length < letters.length / 2;
 }
 
 export function hasOddCharacters(text: string) {
@@ -75,6 +81,14 @@ export function detectIssues(
   }
 
   const issues: CvIssue[] = [];
+  if (limitedLanguageSupport(text)) {
+    issues.push({
+      code: "language_support",
+      title: "Limited language support",
+      detail: "Harbor read the text but may miss skills and headings in this language. Review the extracted sections.",
+      severity: "medium",
+    });
+  }
   const multiColumn =
     signals.multiColumn ??
     (signals.items && signals.items.length > 0

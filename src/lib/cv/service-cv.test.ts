@@ -83,6 +83,7 @@ describe("service CVs", () => {
       targetRole: "Software Engineer Intern",
     });
 
+    assert.ok(cafe.details.score != null && software.details.score != null);
     assert.ok(cafe.details.score >= 70, `cafe ${cafe.details.score}`);
     assert.ok(software.details.score <= 45, `software ${software.details.score}`);
     assert.ok(cafe.details.score > software.details.score);

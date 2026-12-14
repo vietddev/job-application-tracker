@@ -1,11 +1,11 @@
 import { Prisma } from "@/generated/prisma/client";
-import { analyzeCvText, type CvAnalysis } from "@/lib/cv/analyze";
+import { ANALYSIS_VERSION, analyzeCvText, type CvAnalysis } from "@/lib/cv/analyze";
 import { readOwnedCv } from "@/lib/cv/access";
 import { applyCvType, resolveCvType, type CvType } from "@/lib/cv/cv-type";
 import { extractCv } from "@/lib/cv/extract";
 import { nameFromFilename } from "@/lib/cv/file";
 import type { CvIssue } from "@/lib/cv/issues";
-import { parseIssues } from "@/lib/cv/issues";
+import { hasExtractableText, limitedLanguageSupport, parseIssues } from "@/lib/cv/issues";
 import type { OverallDetails } from "@/lib/cv/overall";
 import { parseOverallDetails } from "@/lib/cv/overall";
 import { scoreCvAgainstJob } from "@/lib/cv/score-jd";
@@ -25,6 +25,9 @@ export type CvFileDTO = {
   overallScore: number | null;
   overallDetails: OverallDetails | null;
   cvType: CvType;
+  autoType: boolean;
+  detectedType: CvType | null;
+  analysisVersion: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -51,6 +54,9 @@ type CvRow = {
   overallScore: number | null;
   overallDetails: Prisma.JsonValue;
   cvType: CvType;
+  layoutSignals: Prisma.JsonValue;
+  analysisVersion: number;
+  autoType: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -61,7 +67,7 @@ function validName(name: string) {
   return trimmed;
 }
 
-function toDTO(row: CvRow): CvFileDTO {
+export function cvToDTO(row: CvRow): CvFileDTO {
   return {
     id: row.id,
     name: row.name,
@@ -81,6 +87,10 @@ function toDTO(row: CvRow): CvFileDTO {
     overallScore: row.cvType === "REGULAR" ? null : row.overallScore,
     overallDetails: row.cvType === "REGULAR" ? null : parseOverallDetails(row.overallDetails),
     cvType: row.cvType,
+    autoType: row.autoType,
+    detectedType: hasExtractableText(row.extractedText) && !limitedLanguageSupport(row.extractedText)
+      ? resolveCvType(row.extractedText) : null,
+    analysisVersion: row.analysisVersion,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -91,7 +101,7 @@ export async function listCvs(userId: string) {
     where: { userId },
     orderBy: { createdAt: "desc" },
   });
-  return rows.filter((row) => readOwnedCv(userId, row)).map(toDTO);
+  return rows.filter((row) => readOwnedCv(userId, row)).map(cvToDTO);
 }
 
 export async function listCvSummaries(userId: string): Promise<CvSummary[]> {
@@ -121,7 +131,7 @@ export async function listCvSummaries(userId: string): Promise<CvSummary[]> {
 export async function getCv(userId: string, id: string) {
   const row = await prisma.cvFile.findFirst({ where: { id, userId } });
   const owned = readOwnedCv(userId, row);
-  return owned ? toDTO(owned) : null;
+  return owned ? cvToDTO(owned) : null;
 }
 
 async function insertAnalysis(
@@ -149,6 +159,12 @@ async function insertAnalysis(
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes,
       extractedText: stored.text,
+      analysisVersion: ANALYSIS_VERSION,
+      autoType: !input.cvType && hasExtractableText(stored.text) && !limitedLanguageSupport(stored.text),
+      layoutSignals: {
+        multiColumn: input.analysis.signals.multiColumn ?? null,
+        hasTable: input.analysis.signals.hasTable ?? null,
+      },
       sections: stored.sections,
       issues: stored.issues,
       overallScore: stored.overallScore,
@@ -156,7 +172,7 @@ async function insertAnalysis(
       cvType,
     },
   });
-  return { ok: true as const, cv: toDTO(row) };
+  return { ok: true as const, cv: cvToDTO(row) };
 }
 
 export async function createCvFromText(
@@ -195,11 +211,11 @@ export async function createCvFromUpload(
   });
 }
 
-async function rescoreCv(userId: string, cv: CvRow) {
+async function rescoreCv(tx: Prisma.TransactionClient, userId: string, cv: CvRow) {
   const sections = parseSections(cv.sections);
   const experienceText = sections?.experience.text ?? "";
   const regular = cv.cvType === "REGULAR";
-  const checks = await prisma.cvJobMatch.findMany({
+  const checks = await tx.cvJobMatch.findMany({
     where: { userId, cvFileId: cv.id },
   });
   for (const check of checks) {
@@ -211,7 +227,7 @@ async function rescoreCv(userId: string, cv: CvRow) {
       targetRole: check.jobTitle ?? "",
       regular,
     });
-    await prisma.cvJobMatch.updateMany({
+    await tx.cvJobMatch.updateMany({
       where: { id: check.id, userId },
       data: {
         score: scored.details.score,
@@ -220,8 +236,8 @@ async function rescoreCv(userId: string, cv: CvRow) {
     });
   }
 
-  const applications = await prisma.application.findMany({
-    where: { userId, cvFileId: cv.id, matchScore: { not: null } },
+  const applications = await tx.application.findMany({
+    where: { userId, cvFileId: cv.id, matchCheckedAt: { not: null } },
   });
   for (const application of applications) {
     const jobDescription = application.jobDescription?.trim() ?? "";
@@ -234,8 +250,8 @@ async function rescoreCv(userId: string, cv: CvRow) {
       targetRole: application.role,
       regular,
     });
-    await prisma.application.updateMany({
-      where: { id: application.id, userId },
+    await tx.application.updateMany({
+      where: { id: application.id, userId, cvFileId: cv.id, jobDescription: application.jobDescription, role: application.role },
       data: {
         matchScore: scored.details.score,
         matchDetails: scored.details as Prisma.InputJsonValue,
@@ -245,34 +261,52 @@ async function rescoreCv(userId: string, cv: CvRow) {
   }
 }
 
-export async function setCvType(userId: string, id: string, cvType: CvType) {
-  const existing = await prisma.cvFile.findFirst({ where: { id, userId } });
-  if (!readOwnedCv(userId, existing) || !existing) {
-    return { ok: false as const, reason: "not_found" as const };
-  }
-  if (existing.cvType === cvType) {
-    const current = await getCv(userId, id);
-    if (!current) return { ok: false as const, reason: "not_found" as const };
-    return { ok: true as const, cv: current };
-  }
-  const stored = applyCvType(analyzeCvText(existing.extractedText), cvType);
-  const updated = await prisma.cvFile.updateMany({
-    where: { id, userId },
-    data: {
-      cvType,
-      sections: stored.sections,
-      issues: stored.issues,
-      overallScore: stored.overallScore,
-      overallDetails: stored.overallDetails ?? Prisma.DbNull,
-    },
-  });
-  if (updated.count !== 1) return { ok: false as const, reason: "not_found" as const };
-  const row = await prisma.cvFile.findFirst({ where: { id, userId } });
-  if (!readOwnedCv(userId, row) || !row) return { ok: false as const, reason: "not_found" as const };
-  await rescoreCv(userId, row);
-  const cv = await getCv(userId, id);
-  if (!cv) return { ok: false as const, reason: "not_found" as const };
-  return { ok: true as const, cv };
+function savedSignals(row: CvRow) {
+  const values = row.layoutSignals;
+  const layout = values && typeof values === "object" && !Array.isArray(values) ? values : {};
+  // Older uploads only stored warnings. Recover positive signals where possible.
+  const legacy = parseIssues(row.issues) ?? [];
+  return {
+    multiColumn: typeof layout.multiColumn === "boolean" ? layout.multiColumn :
+      legacy.some((issue) => issue.code === "multi_column") || undefined,
+    hasTable: typeof layout.hasTable === "boolean" ? layout.hasTable :
+      legacy.some((issue) => issue.code === "tables_or_odd_characters") || undefined,
+  };
+}
+
+// All score writers lock the parent before reading the rubric or changing dependent rows.
+export async function lockOwnedCv(tx: Prisma.TransactionClient, userId: string, id: string) {
+  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "CvFile" WHERE id = ${id} AND "userId" = ${userId} FOR UPDATE`;
+  return rows.length ? tx.cvFile.findFirst({ where: { id, userId } }) : null;
+}
+
+export async function setCvType(userId: string, id: string, choice: CvType | "AUTO") {
+  return prisma.$transaction(async (tx) => {
+    const existing = await lockOwnedCv(tx, userId, id);
+    if (!existing) return { ok: false as const, reason: "not_found" as const };
+    const autoType = choice === "AUTO";
+    const cvType = resolveCvType(existing.extractedText, choice);
+    if (existing.cvType === cvType && existing.autoType === autoType && existing.analysisVersion === ANALYSIS_VERSION) {
+      return { ok: true as const, cv: cvToDTO(existing) };
+    }
+    const signals = savedSignals(existing);
+    const stored = applyCvType(analyzeCvText(existing.extractedText, signals), cvType);
+    const row = await tx.cvFile.update({
+      where: { id, userId },
+      data: {
+        cvType,
+        autoType,
+        analysisVersion: ANALYSIS_VERSION,
+        layoutSignals: { multiColumn: signals.multiColumn ?? null, hasTable: signals.hasTable ?? null },
+        sections: stored.sections,
+        issues: stored.issues,
+        overallScore: stored.overallScore,
+        overallDetails: stored.overallDetails ?? Prisma.DbNull,
+      },
+    });
+    await rescoreCv(tx, userId, row);
+    return { ok: true as const, cv: cvToDTO(row) };
+  }, { timeout: 20_000 });
 }
 
 export async function renameCv(userId: string, id: string, name: string) {
@@ -295,14 +329,13 @@ export async function renameCv(userId: string, id: string, name: string) {
 }
 
 export async function deleteCv(userId: string, id: string) {
-  const existing = await prisma.cvFile.findFirst({ where: { id, userId }, select: { id: true, userId: true } });
-  if (!readOwnedCv(userId, existing)) return false;
-  const [, result] = await prisma.$transaction([
-    prisma.application.updateMany({
+  return prisma.$transaction(async (tx) => {
+    if (!await lockOwnedCv(tx, userId, id)) return false;
+    await tx.application.updateMany({
       where: { userId, cvFileId: id },
       data: { matchScore: null, matchDetails: Prisma.DbNull, matchCheckedAt: null },
-    }),
-    prisma.cvFile.deleteMany({ where: { id, userId } }),
-  ]);
-  return result.count === 1;
+    });
+    const result = await tx.cvFile.deleteMany({ where: { id, userId } });
+    return result.count === 1;
+  });
 }

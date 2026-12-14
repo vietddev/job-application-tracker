@@ -11,7 +11,6 @@ async function seedUser(email: string, name: string, passwordHash: string, apps:
     update: { name, passwordHash },
     create: { email, name, passwordHash },
   });
-  await prisma.resume.deleteMany({ where: { userId: user.id } });
   await seedDemoApplications(prisma, user.id, apps);
   return user;
 }

@@ -45,13 +45,13 @@ export function CvDetail({ cv, checks }: { cv: CvFileDTO; checks: SavedJobCheck[
   const details = cv.overallDetails;
   const regular = cv.cvType === "REGULAR";
 
-  async function changeType(next: CvType) {
-    if (next === cv.cvType) return;
+  async function changeType(next: CvType | null) {
+    if (next === (cv.autoType ? null : cv.cvType)) return;
     setBusy(true);
     const response = await fetch(`/api/cv/${cv.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cvType: next }),
+      body: JSON.stringify({ cvType: next ?? "AUTO" }),
     });
     const data = (await response.json().catch(() => null)) as { error?: string } | null;
     setBusy(false);
@@ -59,7 +59,7 @@ export function CvDetail({ cv, checks }: { cv: CvFileDTO; checks: SavedJobCheck[
       toast.error(data?.error ?? "Couldn't update that CV.");
       return;
     }
-    toast.success(next === "REGULAR" ? "Marked as a regular CV" : "Marked as a tech CV");
+    toast.success(next == null ? "Using automatic CV type" : next === "REGULAR" ? "Marked as a regular CV" : "Marked as a tech CV");
     router.refresh();
   }
 
@@ -105,13 +105,21 @@ export function CvDetail({ cv, checks }: { cv: CvFileDTO; checks: SavedJobCheck[
           <h1 className="mt-1 font-heading text-3xl tracking-tight">{cv.name}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {cv.originalFilename} · uploaded{" "}
-            {new Date(cv.createdAt).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })}
+            {new Date(cv.createdAt).toLocaleDateString("en", { timeZone: "Europe/Helsinki", month: "short", day: "numeric", year: "numeric" })}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">The original file is not stored. This is the text Harbor read.</p>
           <div className="mt-3">
-            <CvTypeToggle value={cv.cvType} onChange={(next) => {
-                if (next) void changeType(next);
-              }} disabled={busy} />
+            <CvTypeToggle
+              value={cv.autoType && cv.detectedType ? null : cv.cvType}
+              allowAuto={cv.detectedType != null}
+              autoLabel={`Auto (${cv.detectedType === "REGULAR" ? "Regular" : "Tech"})`}
+              onChange={(next) => void changeType(next)}
+              disabled={busy}
+            />
+            <p className="mt-1 text-xs text-muted-foreground">
+              {regular ? "Regular · keyword coverage only" : "Tech · includes a CV quality check"}
+              {" · "}Analysis v{cv.analysisVersion}
+            </p>
           </div>
         </div>
         <div className="flex gap-2">
@@ -139,7 +147,7 @@ export function CvDetail({ cv, checks }: { cv: CvFileDTO; checks: SavedJobCheck[
         {regular ? <RegularNote /> : <OverallCheck details={details} score={cv.overallScore} />}
       </div>
 
-      <JdScorePanel cvs={[{ id: cv.id, name: cv.name, cvType: cv.cvType }]} checks={checks} />
+      <JdScorePanel key={cv.cvType} cvs={[{ id: cv.id, name: cv.name, cvType: cv.cvType }]} checks={checks} />
 
       <AlertDialog open={renaming} onOpenChange={setRenaming}>
         <AlertDialogContent>

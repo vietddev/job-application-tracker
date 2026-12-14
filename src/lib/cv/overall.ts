@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bulletQuality, isVagueBullet, scoreBullet, startsWithActionVerb } from "@/lib/ats/score";
+import { bulletQuality, hasMetric, isVagueBullet, scoreBullet, startsWithActionVerb } from "@/lib/ats/score";
 import type { CvIssue } from "@/lib/cv/issues";
 import { cvProfile, hasAvailability, hasCertificates, hasLanguages, type CvProfile } from "@/lib/cv/profile";
 import {
@@ -98,7 +98,7 @@ export function sectionCompleteness(sections: CvSections) {
 
 export function bulletSectionScore(bullets: CvBullet[], sections: CvSections, profile: CvProfile = "tech") {
   if (bullets.length === 0) {
-    return sections.experience.text.trim() ? (profile === "service" ? 70 : 25) : 0;
+    return sections.experience.found ? (profile === "service" ? 70 : 25) : 0;
   }
   if (profile === "service") {
     const total = bullets.reduce((sum, bullet) => sum + serviceBulletScore(bullet.text), 0);
@@ -110,7 +110,7 @@ export function bulletSectionScore(bullets: CvBullet[], sections: CvSections, pr
 function serviceBulletScore(text: string) {
   const base = scoreBullet(text);
   if (isVagueBullet(text) || base < 50) return base;
-  if (/\d/.test(text)) return base;
+  if (hasMetric(text)) return base;
   return clamp(base + 15);
 }
 
@@ -127,7 +127,7 @@ export function lengthClarityScore(text: string, bullets: CvBullet[], profile: C
 
   if (bullets.length === 0) return clamp(length * 0.7);
   const vague = bullets.filter((bullet) => isVagueBullet(bullet.text)).length / bullets.length;
-  const withNumber = bullets.filter((bullet) => /\d/.test(bullet.text)).length / bullets.length;
+  const withNumber = bullets.filter((bullet) => hasMetric(bullet.text)).length / bullets.length;
   const clarity = clamp(100 - vague * 60 - (1 - withNumber) * 25);
   return clamp(length * 0.65 + clarity * 0.35);
 }
@@ -169,14 +169,14 @@ function bulletFix(bullet: CvBullet, profile: CvProfile): OverallFix | null {
   const words = text.split(/\s+/).length;
   const vague = isVagueBullet(text);
   const weak = scoreBullet(text) < 70 || !startsWithActionVerb(text) || vague;
-  const missingNumber = profile === "tech" && words >= 8 && !/\d|\[X%?\]/.test(text);
+  const missingNumber = profile === "tech" && words >= 8 && !hasMetric(text);
   if (!weak && !missingNumber) return null;
 
   const reasons: string[] = [];
   if (!startsWithActionVerb(text) || vague) {
     reasons.push(vague ? "The wording is vague." : "It doesn't start with an action verb.");
   }
-  if (missingNumber) reasons.push("It doesn't include a number.");
+  if (missingNumber) reasons.push("It doesn't show the scale or result.");
   const kind = vague ? "vague" : missingNumber && scoreBullet(text) >= 70 ? "metric" : "bullet";
   const title =
     kind === "metric"
@@ -190,7 +190,7 @@ function bulletFix(bullet: CvBullet, profile: CvProfile): OverallFix | null {
     detail:
       profile === "service"
         ? `${reasons.join(" ")} Say what you did on the shift, in plain words.`.trim()
-        : `${reasons.join(" ")} Tighten this line with a specific action. Use [X%] where only you know the figure.`.trim(),
+        : `${reasons.join(" ")} Describe what changed and include a quantity if you know it.`.trim(),
     line: bullet.line,
     bulletText: text,
     priority: kind === "metric" ? 40 : vague ? 48 : 52,
@@ -216,7 +216,7 @@ function sectionFix(key: CvSectionKey, sections: CvSections): OverallFix | null 
     detail:
       key === "projects"
         ? "Harbor didn't find a Projects heading. Add one if you have project work."
-        : `Harbor didn't find a ${label} section. Add a ${label} heading and the text under it.`,
+        : `Add your ${label.toLowerCase()} under a clear heading so Harbor can find it.`,
     line: null,
     bulletText: null,
     priority: priority[key],
@@ -367,15 +367,21 @@ export function buildOverallFixes(input: {
     .slice(0, 12);
 }
 
-export function scoreOverall(text: string, sections: CvSections, issues: CvIssue[]): OverallDetails {
-  const bullets = extractBullets(text);
+export function scoreOverall(text: string, sections: CvSections, issues: CvIssue[], profile = cvProfile(text)): OverallDetails {
+  const claims = new Set<string>();
+  const bullets = extractBullets(text).filter(({ text }) => {
+    const key = text.toLowerCase().replace(/\s+/g, " ").trim();
+    if (claims.has(key)) return false;
+    claims.add(key);
+    return true;
+  });
+  const distinctText = [...new Set(text.split("\n").map((line) => line.trim()))].join("\n");
   const noText = issues.some((issue) => issue.code === "no_text");
-  const profile = cvProfile(text);
   const breakdown: OverallBreakdown = {
     readability: readabilityScore(issues, sections, profile),
     bullets: noText ? 0 : bulletSectionScore(bullets, sections, profile),
     completeness: noText ? 0 : profile === "service" ? serviceCompleteness(text, sections) : sectionCompleteness(sections),
-    length: noText ? 0 : lengthClarityScore(text, bullets, profile),
+    length: noText ? 0 : lengthClarityScore(distinctText, bullets, profile),
   };
   return {
     score: overallScoreFrom(breakdown),

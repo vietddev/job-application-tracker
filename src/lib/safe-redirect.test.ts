@@ -16,6 +16,7 @@ describe("safeRedirectPath", () => {
       "/\\example.com",
       "\\\\example.com",
       "//example.com",
+      "/applications/..//example.com",
       "https://example.com",
       "/\texample.com",
       "/%5Cexample.com".replace("%5C", "\\"),

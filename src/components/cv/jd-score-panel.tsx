@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { matchBadgeClass } from "@/lib/ats/score";
 import type { CvType } from "@/lib/cv/cv-type";
-import { MATCH_WEIGHTS, type MatchDetails } from "@/lib/cv/job-match";
+import { MatchResult } from "@/components/cv/match-result";
+import type { MatchDetails } from "@/lib/cv/job-match";
 import { readUploadJson } from "@/lib/cv/limits";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,7 +38,7 @@ export type SavedJobCheck = {
   jobTitle: string | null;
   company: string | null;
   jobDescription: string;
-  score: number;
+  score: number | null;
   details: MatchDetails;
   fixes: JdFix[];
   createdAt: string;
@@ -52,12 +53,6 @@ type ScoreResponse = {
   check?: SavedJobCheck;
 };
 
-const BREAKDOWN: { key: keyof typeof MATCH_WEIGHTS; label: string }[] = [
-  { key: "keywords", label: "Keyword match" },
-  { key: "experience", label: "Experience relevance" },
-  { key: "quality", label: "Overall CV quality" },
-];
-
 export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJobCheck[] }) {
   const router = useRouter();
   const [cvId, setCvId] = useState(cvs[0]?.id ?? "");
@@ -66,13 +61,16 @@ export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJo
   const [jobDescription, setJobDescription] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ScoreResponse | null>(null);
+  const [lastResult, setResult] = useState<(ScoreResponse & { inputKey: string }) | null>(null);
   const [open, setOpen] = useState<SavedJobCheck | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   if (cvs.length === 0) return null;
 
   const selected = cvs.find((cv) => cv.id === cvId) ?? cvs[0];
+  // A slow response still belongs in history, but only display it next to its original inputs.
+  const inputKey = JSON.stringify([selected.id, selected.cvType, role, company, jobDescription]);
+  const result = lastResult?.inputKey === inputKey ? lastResult : null;
   const cvItems = Object.fromEntries(cvs.map((cv) => [cv.id, cv.name]));
 
   async function score(event: React.FormEvent) {
@@ -96,7 +94,7 @@ export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJo
       setError(data?.error ?? "Couldn't score that job description.");
       return;
     }
-    setResult(data);
+    setResult({ ...data, inputKey });
     router.refresh();
   }
 
@@ -114,6 +112,7 @@ export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJo
       setError("Couldn't delete that saved check.");
       return;
     }
+    if (lastResult?.check?.id === check.id) setResult(null);
     if (open?.id === check.id) setOpen(null);
     router.refresh();
   }
@@ -130,6 +129,7 @@ export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJo
       return;
     }
     setOpen(data.check);
+    if (result?.check?.id === check.id) setResult({ ...result, details: data.check.details, fixes: data.check.fixes, check: data.check });
     router.refresh();
   }
 
@@ -153,6 +153,7 @@ export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJo
               value={selected?.id}
               onValueChange={(value) => {
                 if (value) setCvId(value);
+                setResult(null);
               }}
             >
               <SelectTrigger id="jd-cv" className="mt-1.5 w-full cursor-pointer">
@@ -215,28 +216,12 @@ export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJo
       ) : null}
       {details ? (
         <div className="mt-4 space-y-4 border-t border-border pt-4">
-          <div className="flex items-end gap-3">
-            <p className={cn("rounded-xl px-3 py-1 text-3xl font-semibold tabular-nums", matchBadgeClass(details.score))}>
-              {details.score}
-            </p>
-            <div>
-              <p className="text-sm font-medium">Estimated fit</p>
-              <p className="text-xs text-muted-foreground">
-                {heading || "This posting"}
-                {selected ? ` · ${selected.name}` : ""}
-              </p>
-            </div>
-          </div>
-          <Breakdown details={details} regular={regular} />
-          <KeywordList title="Matched" keywords={details.matchedKeywords} empty="No keywords matched yet." tone="matched" />
-          <KeywordList
-            title="Missing"
-            keywords={details.missingKeywords}
-            highlighted={details.highlightedMissing}
-            empty="No missing keywords."
-            tone="missing"
+          <MatchResult
+            details={details}
+            fixes={result?.fixes}
+            caption={`${heading || "This posting"} · ${result?.check?.cvName ?? selected?.name}`}
+            regular={regular}
           />
-          <FixList fixes={result?.fixes ?? []} />
         </div>
       ) : null}
       <SavedChecks
@@ -254,14 +239,14 @@ export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJo
                 <DialogTitle>{checkHeading(open)}</DialogTitle>
                 <DialogDescription>
                   {open.cvName} · saved{" "}
-                  {new Date(open.createdAt).toLocaleDateString("en", {
+                  {new Date(open.createdAt).toLocaleDateString("en", { timeZone: "Europe/Helsinki",
                     month: "short",
                     day: "numeric",
                     year: "numeric",
                   })}
                 </DialogDescription>
               </DialogHeader>
-              <ScoreBody
+              <MatchResult
                 details={open.details}
                 fixes={open.fixes}
                 caption={`${checkHeading(open)} · ${open.cvName}`}
@@ -314,16 +299,16 @@ function SavedChecks({
                 <span className="text-sm font-medium">{checkHeading(check)}</span>
                 <span className="mt-0.5 block text-xs text-muted-foreground">
                   {check.cvName} ·{" "}
-                  {new Date(check.createdAt).toLocaleDateString("en", {
+                  {new Date(check.createdAt).toLocaleDateString("en", { timeZone: "Europe/Helsinki",
                     month: "short",
                     day: "numeric",
                     year: "numeric",
                   })}
                 </span>
               </button>
-              <span className={cn("rounded-full px-2 py-0.5 text-sm font-semibold tabular-nums", matchBadgeClass(check.score))}>
+              <span className={cn("rounded-full px-2 py-0.5 text-sm font-semibold tabular-nums", check.score == null ? "bg-muted" : matchBadgeClass(check.score))}>
                 <span className="sr-only">Estimated fit </span>
-                {check.score}
+                {check.score ?? "Review"}
               </span>
               <Button type="button" variant="outline" size="sm" disabled={busyId === check.id} onClick={() => onRerun(check)}>
                 Re-run
@@ -335,133 +320,6 @@ function SavedChecks({
           ))}
         </ul>
       )}
-    </div>
-  );
-}
-
-function Breakdown({ details, regular }: { details: MatchDetails; regular: boolean }) {
-  const rows = regular ? BREAKDOWN.filter((item) => item.key === "keywords") : BREAKDOWN;
-  return (
-    <ul className="space-y-2">
-      {rows.map((item) => (
-        <li key={item.key}>
-          <div className="flex justify-between text-xs">
-            <span>
-              {item.label}
-              {regular ? null : <span className="text-muted-foreground"> · {MATCH_WEIGHTS[item.key]}%</span>}
-            </span>
-            <span className="tabular-nums">{details.breakdown[item.key]}</span>
-          </div>
-          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
-            <div className="h-full rounded-full bg-primary" style={{ width: `${details.breakdown[item.key]}%` }} />
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function ScoreBody({
-  details,
-  fixes,
-  caption,
-  regular,
-}: {
-  details: MatchDetails;
-  fixes: JdFix[];
-  caption: string;
-  regular: boolean;
-}) {
-  return (
-    <div className="space-y-4">
-      <div className="flex items-end gap-3">
-        <p className={cn("rounded-xl px-3 py-1 text-3xl font-semibold tabular-nums", matchBadgeClass(details.score))}>
-          {details.score}
-        </p>
-        <div>
-          <p className="text-sm font-medium">Estimated fit</p>
-          <p className="text-xs text-muted-foreground">{caption}</p>
-        </div>
-      </div>
-      <Breakdown details={details} regular={regular} />
-      <KeywordList title="Matched" keywords={details.matchedKeywords} empty="No keywords matched yet." tone="matched" />
-      <KeywordList
-        title="Missing"
-        keywords={details.missingKeywords}
-        highlighted={details.highlightedMissing}
-        empty="No missing keywords."
-        tone="missing"
-      />
-      <FixList fixes={fixes} />
-    </div>
-  );
-}
-
-function FixList({ fixes }: { fixes: JdFix[] }) {
-  return (
-    <div>
-      <h3 className="text-sm font-medium">Top fixes</h3>
-      {fixes.length === 0 ? (
-        <p className="mt-1 text-sm text-muted-foreground">Nothing obvious to add. The skills Harbor found are already in this CV.</p>
-      ) : (
-        <ul className="mt-2 space-y-2">
-          {fixes.map((fix) => (
-            <li key={fix.id} className="rounded-lg bg-muted/40 p-2.5 ring-1 ring-foreground/10">
-              <p className="text-sm font-medium">{fix.title}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">{fix.detail}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function KeywordList({
-  title,
-  keywords,
-  highlighted = [],
-  empty,
-  tone,
-}: {
-  title: string;
-  keywords: string[];
-  highlighted?: string[];
-  empty: string;
-  tone: "matched" | "missing";
-}) {
-  const important = new Set(highlighted.map((keyword) => keyword.toLowerCase()));
-  return (
-    <div>
-      <h3 className="text-sm font-medium">{title}</h3>
-      {keywords.length === 0 ? (
-        <p className="mt-1 text-sm text-muted-foreground">{empty}</p>
-      ) : (
-        <ul className="mt-1 flex flex-wrap gap-1.5">
-          {keywords.map((keyword) => {
-            const marked = tone === "missing" && important.has(keyword.toLowerCase());
-            return (
-              <li
-                key={keyword}
-                className={cn(
-                  "rounded-full px-2 py-0.5 text-xs",
-                  tone === "matched" && "bg-primary/15 text-primary",
-                  tone === "missing" && !marked && "bg-destructive/10 text-destructive",
-                  marked && "bg-amber-500/20 font-semibold text-amber-950 ring-1 ring-amber-500/50 dark:text-amber-100",
-                )}
-              >
-                {keyword}
-                {marked ? <span className="sr-only">, important missing keyword</span> : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {tone === "missing" && highlighted.length > 0 ? (
-        <p className="mt-1 text-xs text-muted-foreground">
-          Highlighted keywords are the ones this job description repeats most.
-        </p>
-      ) : null}
     </div>
   );
 }

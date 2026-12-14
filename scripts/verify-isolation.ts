@@ -9,8 +9,9 @@ import {
   updateApplication,
   updateApplicationStage,
 } from "../src/lib/applications";
+import { parseMatchDetails } from "../src/lib/cv/job-match";
 import { CvAccessError } from "../src/lib/cv/access";
-import { createCvFromText, deleteCv, getCv, listCvs, renameCv } from "../src/lib/cv/files";
+import { createCvFromText, setCvType, deleteCv, getCv, listCvs, renameCv } from "../src/lib/cv/files";
 import { salaryOverlaps } from "../src/lib/filters";
 import { EMPTY_FILTERS } from "../src/lib/types";
 import { hashToken } from "../src/lib/tokens";
@@ -152,6 +153,33 @@ async function main() {
       cvFileId: createdA.cv.id,
     });
     assert.equal(linked?.cvFileId, createdA.cv.id);
+
+    // Persist layout evidence separately even while Regular hides the ATS checklist.
+    await prisma.cvFile.update({
+      where: { id: createdA.cv.id, userId: userA.id },
+      data: { layoutSignals: { hasTable: true, multiColumn: true } },
+    });
+    const check = await prisma.cvJobMatch.create({
+      data: {
+        userId: userA.id, cvFileId: createdA.cv.id, jobDescription: "Figma required. Docker is optional.",
+        score: 0, details: {},
+      },
+    });
+    assert.equal((await setCvType(userB.id, createdA.cv.id, "REGULAR")).ok, false);
+    await setCvType(userA.id, createdA.cv.id, "REGULAR");
+    assert.equal((await getCv(userA.id, createdA.cv.id))?.overallScore, null);
+    const regular = await prisma.cvJobMatch.findUniqueOrThrow({ where: { id: check.id } });
+    assert.equal(regular.score, 75);
+    await setCvType(userA.id, createdA.cv.id, "TECH");
+    const reloaded = await getCv(userA.id, createdA.cv.id);
+    assert.ok(reloaded);
+    assert.ok(reloaded.issues.some((issue) => issue.code === "multi_column"));
+    assert.ok(reloaded.issues.some((issue) => issue.code === "tables_or_odd_characters"));
+    const refreshed = await prisma.cvJobMatch.findUniqueOrThrow({ where: { id: check.id } });
+    const metadata = (value: unknown) => parseMatchDetails((value as { match: unknown }).match);
+    assert.equal(metadata(regular.details)?.weights.keywords, 100);
+    assert.equal(metadata(refreshed.details)?.weights.quality, 20);
+    assert.equal(metadata(refreshed.details)?.breakdown.quality, reloaded.overallScore);
 
     const moved = await updateApplicationStage(userA.id, appA.id, "INTERVIEWING");
     assert.equal(moved?.stage, "INTERVIEWING");

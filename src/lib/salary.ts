@@ -11,6 +11,7 @@ export const SALARY_FORMAT_MESSAGE = "Enter a salary like 12.59, 3 500, or 45k";
 export const SALARY_NEGATIVE_MESSAGE = "Salary can't be negative";
 export const SALARY_RANGE_MESSAGE = "Salary is outside the supported range";
 export const SALARY_ORDER_MESSAGE = "Salary max must be at least the minimum";
+export const SALARY_PERIOD_MESSAGE = "Use one pay period for min and max";
 
 const PERIOD_SUFFIX: Record<SalaryPeriod, string> = {
   HOUR: "/h",
@@ -143,15 +144,21 @@ function parseLocalizedNumber(token: string) {
 }
 
 export function interpretSalaryFields(minRaw: string, maxRaw: string) {
+  const minPeriod = salaryPeriodIn(minRaw);
+  const maxPeriod = salaryPeriodIn(maxRaw);
+  const conflict = minPeriod && maxPeriod && minPeriod !== maxPeriod;
   const min = parseMoneyInput(minRaw);
   const max = parseMoneyInput(maxRaw);
   const errors: { salaryMin?: string; salaryMax?: string } = {};
   if (!min.ok) errors.salaryMin = min.message;
   if (!max.ok) errors.salaryMax = max.message;
-  if (min.ok && max.ok && min.value != null && max.value != null && max.value < min.value) {
+  if (conflict) {
+    errors.salaryMax = SALARY_PERIOD_MESSAGE;
+  } else if (min.ok && max.ok && min.value != null && max.value != null && max.value < min.value) {
     errors.salaryMax = SALARY_ORDER_MESSAGE;
   }
   return {
+    period: conflict ? null : minPeriod ?? maxPeriod,
     min: min.ok ? min.value : null,
     max: max.ok ? max.value : null,
     errors,
