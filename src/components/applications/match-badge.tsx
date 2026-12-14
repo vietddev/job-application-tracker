@@ -6,7 +6,7 @@ export function MatchBadge({ score }: { score: number | null }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
+        "relative inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
         matchBadgeClass(score),
       )}
       title={`Estimated fit ${score}`}

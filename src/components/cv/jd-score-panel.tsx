@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { matchBadgeClass } from "@/lib/ats/score";
 import type { CvType } from "@/lib/cv/cv-type";
-import { FIT_LABEL, MATCH_WEIGHTS, type MatchDetails } from "@/lib/cv/job-match";
+import { MATCH_WEIGHTS, type MatchDetails } from "@/lib/cv/job-match";
 import { readUploadJson } from "@/lib/cv/limits";
 import { Button } from "@/components/ui/button";
 import {
@@ -220,7 +220,7 @@ export function JdScorePanel({ cvs, checks }: { cvs: CvChoice[]; checks: SavedJo
               {details.score}
             </p>
             <div>
-              <p className="text-sm font-medium capitalize">{FIT_LABEL}</p>
+              <p className="text-sm font-medium">Estimated fit</p>
               <p className="text-xs text-muted-foreground">
                 {heading || "This posting"}
                 {selected ? ` · ${selected.name}` : ""}
@@ -340,7 +340,7 @@ function SavedChecks({
 }
 
 function Breakdown({ details, regular }: { details: MatchDetails; regular: boolean }) {
-  const rows = regular ? BREAKDOWN.filter((item) => item.key !== "quality") : BREAKDOWN;
+  const rows = regular ? BREAKDOWN.filter((item) => item.key === "keywords") : BREAKDOWN;
   return (
     <ul className="space-y-2">
       {rows.map((item) => (
@@ -379,7 +379,7 @@ function ScoreBody({
           {details.score}
         </p>
         <div>
-          <p className="text-sm font-medium capitalize">{FIT_LABEL}</p>
+          <p className="text-sm font-medium">Estimated fit</p>
           <p className="text-xs text-muted-foreground">{caption}</p>
         </div>
       </div>

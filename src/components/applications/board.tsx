@@ -4,14 +4,20 @@ import { useRef, useState, type RefObject } from "react";
 import {
   DndContext,
   DragOverlay,
+  KeyboardCode,
+  KeyboardSensor,
   PointerSensor,
   pointerWithin,
+  rectIntersection,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
+  type Announcements,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
+  type KeyboardCoordinateGetter,
 } from "@dnd-kit/core";
 import { ExternalLink } from "lucide-react";
 import { MatchBadge } from "@/components/applications/match-badge";
@@ -19,6 +25,38 @@ import { formatDate, formatSalary } from "@/lib/format";
 import { STAGE_META } from "@/lib/stages";
 import { STAGES, type ApplicationDTO, type Stage } from "@/lib/types";
 import { cn } from "cn";
+
+/** Mouse and touch use the pointer; keyboard drags have no pointer, so fall back to overlap. */
+const collisionDetection: CollisionDetection = (args) => {
+  const byPointer = pointerWithin(args);
+  return byPointer.length > 0 ? byPointer : rectIntersection(args);
+};
+
+/** Left and right arrows jump a whole column while a card is picked up with the keyboard. */
+const columnCoordinates: KeyboardCoordinateGetter = (event, { currentCoordinates, context }) => {
+  const step = event.code === KeyboardCode.Right ? 1 : event.code === KeyboardCode.Left ? -1 : 0;
+  if (step === 0 || !context.collisionRect) return undefined;
+  event.preventDefault();
+  const columns = STAGES.map((stage) => context.droppableRects.get(stage)).filter(
+    (rect): rect is NonNullable<typeof rect> => Boolean(rect),
+  );
+  if (columns.length === 0) return undefined;
+  const centre = context.collisionRect.left + context.collisionRect.width / 2;
+  const currentIndex = Math.max(
+    0,
+    columns.findIndex((rect) => centre >= rect.left && centre <= rect.left + rect.width),
+  );
+  const target = columns[Math.min(columns.length - 1, Math.max(0, currentIndex + step))];
+  return {
+    x: currentCoordinates.x + (target.left + target.width / 2 - centre),
+    y: currentCoordinates.y,
+  };
+};
+
+function stageOf(data: unknown) {
+  const stage = (data as { stage?: Stage } | undefined)?.stage;
+  return stage && STAGES.includes(stage) ? STAGE_META[stage].label : null;
+}
 
 export function Board({
   applications,
@@ -33,8 +71,29 @@ export function Board({
   const dragged = useRef(false);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: columnCoordinates,
+      // Space picks a card up; Enter is left for opening it.
+      keyboardCodes: {
+        start: [KeyboardCode.Space],
+        cancel: [KeyboardCode.Esc],
+        end: [KeyboardCode.Space, KeyboardCode.Enter],
+      },
+    }),
   );
   const active = applications.find((application) => application.id === activeId) ?? null;
+  const nameOf = (id: string | number) => {
+    const item = applications.find((application) => application.id === String(id));
+    return item ? `${item.role} at ${item.company}` : "Card";
+  };
+  const announcements: Announcements = {
+    onDragStart: ({ active: card }) => `Picked up ${nameOf(card.id)}. Use left and right arrows to change stage.`,
+    onDragOver: ({ active: card, over }) =>
+      over ? `${nameOf(card.id)} is over ${stageOf(over.data.current) ?? "a column"}.` : `${nameOf(card.id)} is not over a stage.`,
+    onDragEnd: ({ active: card, over }) =>
+      over ? `${nameOf(card.id)} moved to ${stageOf(over.data.current) ?? "a column"}.` : `${nameOf(card.id)} was dropped back.`,
+    onDragCancel: ({ active: card }) => `Moving ${nameOf(card.id)} was cancelled.`,
+  };
 
   function handleDragEnd(event: DragEndEvent) {
     setActiveId(null);
@@ -48,7 +107,14 @@ export function Board({
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={pointerWithin}
+      collisionDetection={collisionDetection}
+      accessibility={{
+        announcements,
+        screenReaderInstructions: {
+          draggable:
+            "Press Enter to open this application. Press Space to pick it up, the left and right arrows to move it between stages, Space again to drop, or Escape to cancel.",
+        },
+      }}
       onDragStart={(event: DragStartEvent) => {
         dragged.current = true;
         setActiveId(String(event.active.id));
@@ -149,34 +215,45 @@ function Card({
     data: { stage: application.stage },
   });
 
+  const open = () => {
+    if (ignoreClick.current) return;
+    onEdit(application);
+  };
+
+  // One interactive element per card: the draggable wrapper is the button; the card inside is plain content.
   return (
     <div
       ref={(node) => {
         setDragRef(node);
         setDropRef(node);
       }}
-      className={cn(isDragging && "opacity-40")}
-      {...listeners}
+      className={cn(
+        "rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "cursor-pointer active:cursor-grabbing",
+        isDragging && "opacity-40",
+      )}
       {...attributes}
+      {...listeners}
+      aria-label={`${application.role} at ${application.company}, ${STAGE_META[application.stage].label}`}
+      onClick={open}
+      onKeyDown={(event) => {
+        listeners?.onKeyDown?.(event);
+        if (event.key === "Enter" && !event.defaultPrevented) {
+          event.preventDefault();
+          open();
+        }
+      }}
     >
-      <CardBody
-        application={application}
-        onEdit={(item) => {
-          if (ignoreClick.current) return;
-          onEdit(item);
-        }}
-      />
+      <CardBody application={application} />
     </div>
   );
 }
 
 function CardBody({
   application,
-  onEdit,
   overlay = false,
 }: {
   application: ApplicationDTO;
-  onEdit?: (application: ApplicationDTO) => void;
   overlay?: boolean;
 }) {
   return (
@@ -184,17 +261,7 @@ function CardBody({
       className={cn(
         "rounded-lg bg-card p-3 text-left shadow-sm ring-1 ring-foreground/10",
         overlay && "w-[16.5rem] rotate-1 shadow-lg",
-        onEdit && "cursor-pointer active:cursor-grabbing",
       )}
-      onClick={() => onEdit?.(application)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onEdit?.(application);
-        }
-      }}
-      role={onEdit ? "button" : undefined}
-      tabIndex={onEdit ? 0 : undefined}
     >
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -218,7 +285,9 @@ function CardBody({
           </a>
         )}
       </div>
-      <p className="mt-3 text-xs text-muted-foreground">{formatDate(application.dateApplied)}</p>
+      <p className="mt-3 text-xs text-muted-foreground">
+        {application.dateApplied || application.stage !== "WISHLIST" ? formatDate(application.dateApplied) : "Not applied yet"}
+      </p>
       <p className="mt-1 text-xs font-medium">
         {formatSalary(application.salaryMin, application.salaryMax, application.salaryPeriod)}
       </p>

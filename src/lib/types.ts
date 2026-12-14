@@ -22,7 +22,7 @@ export type ApplicationDTO = {
   company: string;
   role: string;
   jobUrl: string | null;
-  dateApplied: string;
+  dateApplied: string | null;
   salaryMin: number | null;
   salaryMax: number | null;
   salaryPeriod: SalaryPeriod;

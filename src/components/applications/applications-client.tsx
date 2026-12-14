@@ -28,7 +28,10 @@ export function ApplicationsClient({
   filtered,
   exportHref,
   exportAllHref,
+  filters,
 }: {
+  /** Filter panel, shown under the heading so the list isn't pushed below the fold on phones. */
+  filters?: React.ReactNode;
   applications: ApplicationDTO[];
   cvs: CvSummary[];
   view: ViewMode;
@@ -136,6 +139,8 @@ export function ApplicationsClient({
           </Button>
         </div>
       </div>
+
+      {filters ? <div className="mb-4">{filters}</div> : null}
 
       {view === "board" ? (
         items.length === 0 ? (

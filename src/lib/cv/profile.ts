@@ -54,9 +54,23 @@ export function serviceFamily(field: JobField | null) {
 }
 
 /** Tech keeps the software/design checklist. Service work is café, shop, cleaning, or warehouse. */
+const SERVICE_TITLE =
+  /\b(cleaners?|barista|cashier|waiter|waitress|dishwasher|kitchen assistant|cook|chef|warehouse worker|picker|packer|courier|delivery driver|sales assistant|shop assistant|store clerk|housekeeper|janitor|siivooja|myyja|kassatyontekija|tarjoilija|kokki|tiskari|varastotyontekija|lahetti)\b/;
+const TECH_TITLE = /\b(developer|programmer|engineer|data scientist|data analyst|designer|devops|sysadmin)\b/;
+
+function plain(text: string) {
+  return text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
 export function cvProfile(text: string): CvProfile {
   const scores = fieldScores(text);
   const service = scores.hospitality + scores.retail + scores.cleaning + scores.logistics;
+  const lower = plain(text);
+  const serviceTitle = SERVICE_TITLE.test(lower);
+  const techTitle = TECH_TITLE.test(lower);
+  // Job titles say more than skill words: a cleaner who studies software is still applying with a cleaner CV.
+  if (serviceTitle && !techTitle && service >= scores.tech) return "service";
+  if (scores.tech === 0 && service >= 1) return "service";
   if (service >= 2 && service > scores.tech) return "service";
   return "tech";
 }

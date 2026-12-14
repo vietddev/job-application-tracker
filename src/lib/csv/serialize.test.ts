@@ -193,7 +193,7 @@ describe("serializeApplicationsCsv", () => {
     rows.forEach((row, index) => {
       const source = applications[index];
       assert.equal(row.issues.length, 0, JSON.stringify(row.issues));
-      const saved = toApplicationInput(row, "2024-12-05");
+      const saved = toApplicationInput(row);
       assert.equal(saved.ok, true);
       if (!saved.ok) return;
       assert.equal(saved.value.company, source.company);

@@ -18,7 +18,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { matchBadgeClass } from "@/lib/ats/score";
-import { OVERALL_LABEL, OVERALL_WEIGHTS, type OverallDetails } from "@/lib/cv/overall";
+import { OVERALL_WEIGHTS, type OverallDetails } from "@/lib/cv/overall";
 import { SECTION_KEYS, SECTION_LABELS, type CvSections } from "@/lib/cv/sections";
 import type { CvIssue } from "@/lib/cv/issues";
 import type { CvFileDTO } from "@/lib/cv/files";
@@ -109,7 +109,9 @@ export function CvDetail({ cv, checks }: { cv: CvFileDTO; checks: SavedJobCheck[
           </p>
           <p className="mt-1 text-sm text-muted-foreground">The original file is not stored. This is the text Harbor read.</p>
           <div className="mt-3">
-            <CvTypeToggle value={cv.cvType} onChange={(next) => void changeType(next)} disabled={busy} />
+            <CvTypeToggle value={cv.cvType} onChange={(next) => {
+                if (next) void changeType(next);
+              }} disabled={busy} />
           </div>
         </div>
         <div className="flex gap-2">
@@ -231,7 +233,7 @@ function WhatHarborRead({ text, sections }: { text: string; sections: CvSections
               {section.found ? (
                 <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{section.text || "Heading found, with no text under it."}</p>
               ) : (
-                <p className="mt-1 text-sm text-muted-foreground">Harbor did not find a {SECTION_LABELS[key]} section.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Harbor did not find {/^[AEIOU]/.test(SECTION_LABELS[key]) ? "an" : "a"} {SECTION_LABELS[key]} section.</p>
               )}
             </div>
           );
@@ -255,7 +257,7 @@ function OverallCheck({ details, score }: { details: OverallDetails | null; scor
               {details.score}
             </p>
             <div>
-              <p className="text-sm font-medium capitalize">{OVERALL_LABEL}</p>
+              <p className="text-sm font-medium">Estimated CV check</p>
               <p className="text-xs text-muted-foreground">
                 {details.wordCount} words · {pageLabel(details.wordCount, details.pageEstimate)}
               </p>

@@ -28,6 +28,7 @@ import {
   SALARY_ORDER_MESSAGE,
   formatMoneyInput,
   interpretSalaryFields,
+  salaryPeriodIn,
   type SalaryPeriod,
 } from "@/lib/salary";
 import { STAGE_META } from "@/lib/stages";
@@ -62,7 +63,8 @@ function fromApplication(application: ApplicationDTO | null): Draft {
       company: "",
       role: "",
       jobUrl: "",
-      dateApplied: todayInputValue(),
+      // New items start on Wishlist, which has no application date yet.
+      dateApplied: "",
       salaryMin: "",
       salaryMax: "",
       salaryPeriod: "YEAR",
@@ -76,7 +78,7 @@ function fromApplication(application: ApplicationDTO | null): Draft {
     company: application.company,
     role: application.role,
     jobUrl: application.jobUrl ?? "",
-    dateApplied: application.dateApplied,
+    dateApplied: application.dateApplied ?? "",
     salaryMin: application.salaryMin == null ? "" : formatMoneyInput(application.salaryMin),
     salaryMax: application.salaryMax == null ? "" : formatMoneyInput(application.salaryMax),
     salaryPeriod: application.salaryPeriod,
@@ -161,12 +163,28 @@ function ApplicationForm({
     setDraft((current) => ({ ...current, [key]: value }));
   }
 
+  /** "12.59€/h" works like in the importer: the number stays, the period picker follows. */
+  function updateSalary(key: "salaryMin" | "salaryMax", value: string) {
+    const period = salaryPeriodIn(value);
+    setDraft((current) => ({ ...current, [key]: value, ...(period ? { salaryPeriod: period } : {}) }));
+  }
+
+  function updateStage(stage: Stage) {
+    setDraft((current) => {
+      if (application) return { ...current, stage };
+      // A new card moved off Wishlist gets today's date; moved back, an untouched today is cleared.
+      if (stage !== "WISHLIST" && !current.dateApplied) return { ...current, stage, dateApplied: todayInputValue() };
+      if (stage === "WISHLIST" && current.dateApplied === todayInputValue()) return { ...current, stage, dateApplied: "" };
+      return { ...current, stage };
+    });
+  }
+
   function payload() {
     return {
       company: draft.company,
       role: draft.role,
       jobUrl: draft.jobUrl,
-      dateApplied: draft.dateApplied,
+      dateApplied: draft.dateApplied.trim() === "" ? null : draft.dateApplied,
       salaryMin: draft.salaryMin.trim() === "" ? null : draft.salaryMin.trim(),
       salaryMax: draft.salaryMax.trim() === "" ? null : draft.salaryMax.trim(),
       salaryPeriod: draft.salaryPeriod,
@@ -314,8 +332,11 @@ function ApplicationForm({
               type="date"
               value={draft.dateApplied}
               onChange={(event) => update("dateApplied", event.target.value)}
-              required
+              aria-describedby="dateApplied-hint"
             />
+            <p id="dateApplied-hint" className="text-xs text-muted-foreground">
+              {draft.stage === "WISHLIST" ? "Leave empty until you apply." : "Optional."}
+            </p>
           </Field>
           <Field label="Salary min" htmlFor="dialog-salary-min" error={minError}>
             <Input
@@ -328,7 +349,7 @@ function ApplicationForm({
               aria-invalid={minError ? true : undefined}
               aria-describedby={minError ? "dialog-salary-min-error" : undefined}
               value={draft.salaryMin}
-              onChange={(event) => update("salaryMin", event.target.value)}
+              onChange={(event) => updateSalary("salaryMin", event.target.value)}
               onBlur={() => setTouched((current) => ({ ...current, salaryMin: true }))}
             />
           </Field>
@@ -343,7 +364,7 @@ function ApplicationForm({
               aria-invalid={maxError ? true : undefined}
               aria-describedby={maxError ? "dialog-salary-max-error" : undefined}
               value={draft.salaryMax}
-              onChange={(event) => update("salaryMax", event.target.value)}
+              onChange={(event) => updateSalary("salaryMax", event.target.value)}
               onBlur={() => setTouched((current) => ({ ...current, salaryMax: true }))}
             />
           </Field>
@@ -378,7 +399,7 @@ function ApplicationForm({
             items={stageItems}
             value={draft.stage}
             onValueChange={(value) => {
-              if (value) update("stage", value as Stage);
+              if (value) updateStage(value as Stage);
             }}
           >
             <SelectTrigger id="dialog-stage" className="w-full">

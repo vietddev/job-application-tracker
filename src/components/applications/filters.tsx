@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { applicationsHref } from "@/lib/filters";
+import { applicationsHref, hasActiveFilters } from "@/lib/filters";
 import { interpretSalaryFields } from "@/lib/salary";
 import { EMPTY_FILTERS, STAGES, type Filters, type ViewMode } from "@/lib/types";
 import { STAGE_META } from "@/lib/stages";
@@ -22,6 +22,11 @@ export function ApplicationFilters({
   view: ViewMode;
 }) {
   const [salaryErrors, setSalaryErrors] = useState<{ salaryMin?: string; salaryMax?: string }>({});
+  // Phones start collapsed; larger screens always show the panel (see the sm: classes below).
+  const [open, setOpen] = useState(false);
+  const activeCount = (Object.keys(EMPTY_FILTERS) as (keyof Filters)[]).filter(
+    (key) => filters[key] !== EMPTY_FILTERS[key],
+  ).length;
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     const data = new FormData(event.currentTarget);
@@ -40,6 +45,20 @@ export function ApplicationFilters({
   return (
     <form method="get" action="/applications" onSubmit={onSubmit} className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
       {view === "table" && <input type="hidden" name="view" value="table" />}
+      <div className="flex items-center justify-between gap-2 sm:hidden">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-expanded={open}
+          aria-controls="filter-fields"
+          onClick={() => setOpen((current) => !current)}
+        >
+          {open ? "Hide filters" : hasActiveFilters(filters) ? `Filters (${activeCount})` : "Filters"}
+        </Button>
+        <ViewToggle filters={filters} view={view} />
+      </div>
+      <div id="filter-fields" className={cn("mt-3 sm:mt-0 sm:block", open ? "block" : "hidden")}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <div className="space-y-1.5 sm:col-span-2">
           <Label htmlFor="q">Company or role</Label>
@@ -138,21 +157,32 @@ export function ApplicationFilters({
           compares yearly amounts (hour × 1,720, month × 12).
         </p>
       </div>
-      <div className="mt-4 inline-flex rounded-lg bg-muted p-1">
-        {(["board", "table"] as const).map((option) => (
-          <Link
-            key={option}
-            href={applicationsHref(filters, option)}
-            className={cn(
-              "cursor-pointer rounded-md px-3 py-1 text-sm font-medium capitalize",
-              view === option ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
-            )}
-            aria-current={view === option ? "page" : undefined}
-          >
-            {option}
-          </Link>
-        ))}
+      </div>
+      <div className="mt-4 hidden sm:block">
+        <ViewToggle filters={filters} view={view} />
       </div>
     </form>
+  );
+}
+
+const VIEW_LABELS = { board: "Board", table: "Table" } as const;
+
+function ViewToggle({ filters, view }: { filters: Filters; view: ViewMode }) {
+  return (
+    <div className="inline-flex rounded-lg bg-muted p-1">
+      {(["board", "table"] as const).map((option) => (
+        <Link
+          key={option}
+          href={applicationsHref(filters, option)}
+          className={cn(
+            "cursor-pointer rounded-md px-3 py-1 text-sm font-medium",
+            view === option ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
+          )}
+          aria-current={view === option ? "page" : undefined}
+        >
+          {VIEW_LABELS[option]}
+        </Link>
+      ))}
+    </div>
   );
 }

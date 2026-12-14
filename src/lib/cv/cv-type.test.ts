@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { analyzeCvText } from "@/lib/cv/analyze";
 import { applyCvType, detectCvType, resolveCvType } from "@/lib/cv/cv-type";
-import { MATCH_WEIGHTS } from "@/lib/cv/job-match";
 import { scoreCvAgainstJob } from "@/lib/cv/score-jd";
 
 const barista = `Aino Korhonen
@@ -87,15 +86,25 @@ describe("CV type", () => {
     });
     assert.equal(lowQuality.details.score, highQuality.details.score);
     assert.notEqual(lowQuality.details.score, withAts.details.score);
-    const expected = Math.round(
-      (lowQuality.details.breakdown.keywords * MATCH_WEIGHTS.keywords +
-        lowQuality.details.breakdown.experience * MATCH_WEIGHTS.experience) /
-        (MATCH_WEIGHTS.keywords + MATCH_WEIGHTS.experience),
-    );
-    assert.equal(lowQuality.details.score, expected);
+    // Regular CVs are scored on keyword coverage alone.
+    assert.equal(lowQuality.details.score, lowQuality.details.breakdown.keywords);
     assert.equal(lowQuality.details.breakdown.quality, 0);
     assert.ok(lowQuality.details.matchedKeywords.some((keyword) => /customer service|hygiene/i.test(keyword)));
     assert.ok(lowQuality.details.missingKeywords.some((keyword) => /typescript/i.test(keyword)));
     assert.ok(lowQuality.details.score >= 50);
+  });
+
+  it("detects a short cleaner CV and a service-only work history as regular", () => {
+    assert.equal(detectCvType("Cleaner\nEXPERIENCE\nHome cleaning at Lempi Kodinhoito Nov-Dec 2026. Siivous."), "REGULAR");
+    assert.equal(
+      detectCvType(
+        "EXPERIENCE\nCleaner, Lempi Kodinhoito (2026)\nBarista, Hachi Tea (2025)\nEDUCATION\nSoftware engineering student. Learning C, CUDA, JavaScript.\nSKILLS\nCustomer service, cleaning, Python",
+      ),
+      "REGULAR",
+    );
+    assert.equal(
+      detectCvType("EXPERIENCE\nFrontend developer at Acme. React, TypeScript, Next.js, PostgreSQL. Previously barista at a cafe."),
+      "TECH",
+    );
   });
 });

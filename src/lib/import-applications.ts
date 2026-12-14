@@ -5,7 +5,8 @@ import { MAX_IMPORT_ROWS } from "@/lib/csv/parse-csv";
 import { toApplicationInput } from "@/lib/csv/rows";
 import { prisma } from "@/lib/prisma";
 import { moneyToDecimalString } from "@/lib/salary";
-import { parseISODate, type ApplicationInput } from "@/lib/validators";
+import { toDateOrNull } from "@/lib/applications";
+import type { ApplicationInput } from "@/lib/validators";
 
 const importRowSchema = z.object({
   index: z.number().int().nonnegative(),
@@ -33,16 +34,11 @@ class NotOwnedError extends Error {
   }
 }
 
-function utcToday() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 /**
  * Re-validate every row and write only this user's applications.
  * A failed ownership check rolls the whole import back.
  */
 export async function importApplications(userId: string, rows: ImportRow[]) {
-  const today = utcToday();
   const prepared: Array<
     | { action: "skip" }
     | { action: "import"; value: ApplicationInput }
@@ -54,7 +50,7 @@ export async function importApplications(userId: string, rows: ImportRow[]) {
       prepared.push({ action: "skip" });
       continue;
     }
-    const normalized = toApplicationInput(row, today);
+    const normalized = toApplicationInput(row);
     if (!normalized.ok) {
       return { ok: false as const, status: 400, error: `Row ${row.index + 1}: ${normalized.message}` };
     }
@@ -83,10 +79,7 @@ export async function importApplications(userId: string, rows: ImportRow[]) {
             skipped += 1;
             continue;
           }
-          const dateApplied = parseISODate(item.value.dateApplied);
-          if (!dateApplied) {
-            throw new Error("Invalid date");
-          }
+          const dateApplied = toDateOrNull(item.value.dateApplied);
           const data = {
             company: item.value.company,
             role: item.value.role,

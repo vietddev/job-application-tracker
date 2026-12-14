@@ -27,9 +27,9 @@ export default async function ApplicationsPage({
   ]);
 
   return (
-    <div className="space-y-4">
-      <ApplicationFilters filters={filters} view={view} />
+    <div>
       <ApplicationsClient
+        filters={<ApplicationFilters filters={filters} view={view} />}
         applications={applications}
         cvs={cvs}
         view={view}

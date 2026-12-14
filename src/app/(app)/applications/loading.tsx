@@ -34,41 +34,6 @@ export default function ApplicationsLoading() {
 
   return (
     <LoadingRegion label="Loading applications" className="space-y-4">
-      <div className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-          <FilterField label="Company or role" className="sm:col-span-2" />
-          <FilterField label="Stage" />
-          <FilterField label="Applied from" />
-          <FilterField label="Applied to" />
-          <div className="grid grid-cols-1 gap-2 sm:col-span-2 sm:grid-cols-3 lg:col-span-6">
-            <FilterField label="Salary min" />
-            <FilterField label="Salary max" />
-            <FilterField label="Period" />
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className={buttonVariants({ size: "sm" })}>Apply filters</span>
-          <span className={buttonVariants({ variant: "outline", size: "sm" })}>Clear</span>
-          <p className="text-xs text-muted-foreground">
-            Salary keeps ranges that overlap. Roles with no salary stay hidden while a salary filter
-            is set. Any compares yearly amounts (hour × 1,720, month × 12).
-          </p>
-        </div>
-        <div className="mt-4 inline-flex rounded-lg bg-muted p-1">
-          {(["board", "table"] as const).map((option) => (
-            <span
-              key={option}
-              className={cn(
-                "rounded-md px-3 py-1 text-sm font-medium capitalize",
-                view === option ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
-              )}
-            >
-              {option}
-            </span>
-          ))}
-        </div>
-      </div>
-
       <div>
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -82,6 +47,45 @@ export default function ApplicationsLoading() {
               <span className={buttonVariants({ variant: "outline" })}>Export all</span>
             ) : null}
             <span className={buttonVariants()}>New application</span>
+          </div>
+        </div>
+        <div className="mb-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+          <div className="flex items-center justify-between gap-2 sm:hidden">
+            <span className={buttonVariants({ variant: "outline", size: "sm" })}>Filters</span>
+          </div>
+          <div className="hidden sm:block">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <FilterField label="Company or role" className="sm:col-span-2" />
+            <FilterField label="Stage" />
+            <FilterField label="Applied from" />
+            <FilterField label="Applied to" />
+            <div className="grid grid-cols-1 gap-2 sm:col-span-2 sm:grid-cols-3 lg:col-span-6">
+              <FilterField label="Salary min" />
+              <FilterField label="Salary max" />
+              <FilterField label="Period" />
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className={buttonVariants({ size: "sm" })}>Apply filters</span>
+            <span className={buttonVariants({ variant: "outline", size: "sm" })}>Clear</span>
+            <p className="text-xs text-muted-foreground">
+              Salary keeps ranges that overlap. Roles with no salary stay hidden while a salary filter
+              is set. Any compares yearly amounts (hour × 1,720, month × 12).
+            </p>
+          </div>
+          </div>
+          <div className="mt-4 hidden rounded-lg bg-muted p-1 sm:inline-flex">
+            {(["board", "table"] as const).map((option) => (
+              <span
+                key={option}
+                className={cn(
+                  "rounded-md px-3 py-1 text-sm font-medium",
+                  view === option ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
+                )}
+              >
+                {option === "board" ? "Board" : "Table"}
+              </span>
+            ))}
           </div>
         </div>
         {view === "table" ? <TableSkeleton /> : <BoardSkeleton />}

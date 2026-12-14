@@ -297,6 +297,12 @@ export async function renameCv(userId: string, id: string, name: string) {
 export async function deleteCv(userId: string, id: string) {
   const existing = await prisma.cvFile.findFirst({ where: { id, userId }, select: { id: true, userId: true } });
   if (!readOwnedCv(userId, existing)) return false;
-  const result = await prisma.cvFile.deleteMany({ where: { id, userId } });
+  const [, result] = await prisma.$transaction([
+    prisma.application.updateMany({
+      where: { userId, cvFileId: id },
+      data: { matchScore: null, matchDetails: Prisma.DbNull, matchCheckedAt: null },
+    }),
+    prisma.cvFile.deleteMany({ where: { id, userId } }),
+  ]);
   return result.count === 1;
 }

@@ -20,7 +20,7 @@ export type CsvApplication = {
   company: string;
   role: string;
   jobUrl: string | null;
-  dateApplied: string;
+  dateApplied: string | null;
   salaryMin: number | null;
   salaryMax: number | null;
   salaryPeriod: SalaryPeriod;
@@ -71,7 +71,7 @@ export function applicationToCsvRow(application: CsvApplication) {
     application.company,
     application.role,
     application.jobUrl ?? "",
-    application.dateApplied,
+    application.dateApplied ?? "",
     formatExportSalary(application.salaryMin, application.salaryMax, application.salaryPeriod),
     STAGE_META[application.stage].label,
     application.notes,

@@ -187,6 +187,7 @@ export const DICTIONARY = [
   "inventory",
   "weekends",
   "evenings",
+  "mornings",
   "finnish",
   "english",
   "swedish",
@@ -250,4 +251,4 @@ export const CERTIFICATE_TERMS = [
 
 export const LANGUAGE_TERMS = ["finnish", "english", "swedish"] as const;
 
-export const AVAILABILITY_TERMS = ["availability", "flexible schedule", "shift work", "weekends", "evenings"] as const;
+export const AVAILABILITY_TERMS = ["availability", "flexible schedule", "shift work", "weekends", "evenings", "mornings"] as const;

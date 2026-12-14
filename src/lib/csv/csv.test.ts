@@ -253,7 +253,7 @@ describe("import plan", () => {
       assert.equal(plan.imported, 0);
       assert.equal(plan.rows[1].action, "update");
       assert.equal(plan.rows[1].existingId, "app_1");
-      const saved = toApplicationInput(plan.rows[1], "2024-12-05");
+      const saved = toApplicationInput(plan.rows[1]);
       assert.equal(saved.ok, true);
       if (saved.ok) {
         assert.equal(saved.value.dateApplied, "2024-03-05");
@@ -293,5 +293,41 @@ describe("import plan", () => {
       assert.equal(plan.rows[0].salary, "100000");
       assert.equal(plan.rows[1].action, "skip");
     }
+  });
+});
+
+describe("import defaults", () => {
+  const headers = ["Company", "Role", "Date applied", "Status", "Notes"];
+  const mappings = guessColumnMappings(headers);
+
+  it("keeps an empty date empty instead of stamping today", () => {
+    const rows = buildImportRows([["Acme", "Cleaner", "", "Wishlist", ""]], mappings, []);
+    assert.equal(rows[0].dateApplied, "");
+    const saved = toApplicationInput(rows[0]);
+    assert.equal(saved.ok, true);
+    if (saved.ok) assert.equal(saved.value.dateApplied, null);
+  });
+
+  it("imports same company and role at different locations, but still skips exact repeats", () => {
+    const rows = buildImportRows(
+      [
+        ["Hesburger", "Crew", "", "Applied", "Kannelmäki"],
+        ["Hesburger", "Crew", "", "Applied", "Kamppi"],
+        ["Hesburger", "Crew", "", "Applied", "Kamppi"],
+      ],
+      mappings,
+      [],
+    );
+    assert.deepEqual(
+      rows.map((row) => row.choice),
+      ["import", "import", "skip"],
+    );
+  });
+
+  it("still skips a row that is already in the tracker", () => {
+    const rows = buildImportRows([["Acme", "Cleaner", "", "Applied", "Espoo"]], mappings, [
+      { id: "a1", company: "Acme", role: "Cleaner" },
+    ]);
+    assert.equal(rows[0].choice, "skip");
   });
 });

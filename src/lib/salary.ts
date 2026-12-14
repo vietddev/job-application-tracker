@@ -72,9 +72,30 @@ export function salarySortValue(
  * A comma with exactly 1–2 trailing digits is a decimal. A comma with 3 digits is thousands.
  * An empty field is a valid "no salary".
  */
+export const PERIOD_TOKEN =
+  /(?:per\s+hour|per\s+month|per\s+year|\/\s*hour|\/\s*month|\/\s*year|\/\s*kk|\/\s*mo|\/\s*yr|\/\s*h|\/\s*v)\b/gi;
+
+export function classifyPeriod(match: string): SalaryPeriod {
+  const token = match.toLowerCase().replace(/\s+/g, "");
+  if (token === "/h" || token === "/hour" || token === "perhour") return "HOUR";
+  if (token === "/kk" || token === "/mo" || token === "/month" || token === "permonth") return "MONTH";
+  return "YEAR";
+}
+
+/** The pay period written into a salary field ("12.59€/h" -> HOUR), or null when there is none. */
+export function salaryPeriodIn(raw: string): SalaryPeriod | null {
+  const matches = raw.match(PERIOD_TOKEN);
+  if (!matches || matches.length === 0) return null;
+  const periods = new Set(matches.map(classifyPeriod));
+  return periods.size === 1 ? [...periods][0] : null;
+}
+
+/** Same formats as the CSV importer, including a trailing period such as "/h" or "per month". */
 export function parseMoneyInput(raw: string): MoneyParse {
   if (!raw.trim()) return { ok: true, value: null };
-  return parseMoneyToken(raw);
+  const matches = raw.match(PERIOD_TOKEN) ?? [];
+  if (new Set(matches.map(classifyPeriod)).size > 1) return { ok: false, message: SALARY_FORMAT_MESSAGE };
+  return parseMoneyToken(raw.replace(PERIOD_TOKEN, " "));
 }
 
 export function parseMoneyToken(raw: string): TokenParse {
