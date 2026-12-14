@@ -40,12 +40,16 @@ export async function getDashboardStats(userId: string): Promise<DashboardStats>
   const offerRate = submitted === 0 ? null : counts.OFFER / submitted;
 
   const buckets = monthBuckets(6);
+  // Wishlist items haven't been sent, so they never count as applications.
+  const applied = rows.filter((row) => row.stage !== "WISHLIST" && row.dateApplied);
   const monthly = buckets.map((bucket) => ({
     ...bucket,
-    count: rows.filter((row) => row.dateApplied.toISOString().slice(0, 7) === bucket.key).length,
+    count: applied.filter((row) => row.dateApplied?.toISOString().slice(0, 7) === bucket.key).length,
   }));
 
-  const recent = (await listApplications(userId, EMPTY_FILTERS)).slice(0, 5);
+  const recent = (await listApplications(userId, EMPTY_FILTERS))
+    .filter((application) => application.stage !== "WISHLIST")
+    .slice(0, 5);
 
   return {
     total: rows.length,

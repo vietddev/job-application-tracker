@@ -231,7 +231,7 @@ describe("import and export round-trip", () => {
     const rows = buildImportRows(parsed.csv.rows, guessColumnMappings(parsed.csv.headers), []);
     rows.forEach((row, index) => {
       const source = applications[index];
-      const saved = toApplicationInput(row, "2024-12-05");
+      const saved = toApplicationInput(row);
       assert.equal(saved.ok, true, JSON.stringify(row.issues));
       if (!saved.ok) return;
       assert.equal(saved.value.salaryMin, source.salaryMin);

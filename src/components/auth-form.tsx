@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { DEMO_EMAIL, DEMO_PASSWORD } from "@/lib/demo";
+import { safeRedirectPath } from "@/lib/safe-redirect";
 import { useState } from "react";
 import { Anchor } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -9,8 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-const DEMO_EMAIL = "demo@harbor.dev";
-const DEMO_PASSWORD = "harbor-demo";
 
 export function AuthForm({
   mode,
@@ -56,7 +56,7 @@ export function AuthForm({
       setPending(false);
       return;
     }
-    router.push(nextPath);
+    router.push(safeRedirectPath(nextPath));
     router.refresh();
   }
 

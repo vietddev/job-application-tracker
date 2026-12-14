@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FIT_LABEL, MATCH_WEIGHTS, type MatchDetails } from "@/lib/cv/job-match";
+import { MATCH_WEIGHTS, type MatchDetails } from "@/lib/cv/job-match";
 import { matchBadgeClass } from "@/lib/ats/score";
 import type { CvSummary } from "@/lib/cv/files";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -52,7 +52,7 @@ export function MatchPanel({
   };
   const legacyScore = application.matchScore != null && !details;
   const regular = cvs.find((cv) => cv.id === selectedCvId)?.cvType === "REGULAR";
-  const rows = regular ? BREAKDOWN.filter((item) => item.key !== "quality") : BREAKDOWN;
+  const rows = regular ? BREAKDOWN.filter((item) => item.key === "keywords") : BREAKDOWN;
 
   return (
     <section className="rounded-xl bg-muted/40 p-3 ring-1 ring-foreground/10">
@@ -119,7 +119,7 @@ export function MatchPanel({
               {details.score}
             </p>
             <div>
-              <p className="text-sm font-medium capitalize">{FIT_LABEL}</p>
+              <p className="text-sm font-medium">Estimated fit</p>
               {checkedAt && (
                 <p className="text-xs text-muted-foreground">
                   Checked{" "}

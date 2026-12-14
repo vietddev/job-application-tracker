@@ -28,16 +28,37 @@ export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobC
   const router = useRouter();
   const [uploading, setUploading] = useState(false);
   const [typeChoice, setTypeChoice] = useState<CvType | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [guess, setGuess] = useState<CvType | null>(null);
+  const [detecting, setDetecting] = useState(false);
   const [renaming, setRenaming] = useState<CvSummary | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleting, setDeleting] = useState<CvSummary | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function upload(file: File) {
+  /** Read the file first so the type picker can show Harbor's guess before anything is saved. */
+  async function choose(file: File) {
     if (cvFileTooLarge(file.size)) {
       toast.error(CV_TOO_LARGE_MESSAGE);
       return;
     }
+    setPendingFile(file);
+    setGuess(null);
+    setDetecting(true);
+    const body = new FormData();
+    body.set("file", file);
+    const response = await fetch("/api/cv/detect", { method: "POST", body }).catch(() => null);
+    const data = response ? await readUploadJson<{ cvType?: CvType; error?: string }>(response) : null;
+    setDetecting(false);
+    if (!response?.ok || !data?.cvType) {
+      setPendingFile(null);
+      toast.error(cvUploadErrorMessage(response?.status ?? 0, data, "Couldn't read that file."));
+      return;
+    }
+    setGuess(data.cvType);
+  }
+
+  async function upload(file: File) {
     setUploading(true);
     const body = new FormData();
     body.set("file", file);
@@ -49,6 +70,8 @@ export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobC
       toast.error(cvUploadErrorMessage(response.status, data, "Couldn't read that file."));
       return;
     }
+    setPendingFile(null);
+    setGuess(null);
     toast.success("CV checked");
     router.push(`/cv/${data.cv.id}`);
     router.refresh();
@@ -102,26 +125,62 @@ export function CvManager({ cvs, checks }: { cvs: CvSummary[]; checks: SavedJobC
         <label htmlFor="cv-upload" className="text-sm font-medium">
           Upload a CV
         </label>
-        <p className="mt-1 text-xs text-muted-foreground">PDF or DOCX, up to 4 MB. A check runs as soon as it uploads.</p>
+        <p className="mt-1 text-xs text-muted-foreground">PDF or DOCX, up to 4 MB. Harbor reads it and guesses the type first, then checks it when you press Upload and check.</p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <CvTypeToggle value={typeChoice} onChange={setTypeChoice} disabled={uploading} />
-          <p className="text-xs text-muted-foreground">
-            {typeChoice
-              ? "This choice is used for the next upload."
-              : "Leave both unset and Harbor chooses Tech or Regular from the file."}
+          <CvTypeToggle
+            value={typeChoice}
+            onChange={setTypeChoice}
+            disabled={uploading || detecting}
+            allowAuto
+            autoLabel={guess ? `Auto (${guess === "REGULAR" ? "Regular" : "Tech"})` : "Auto-detect"}
+          />
+          <p className="text-xs text-muted-foreground" aria-live="polite">
+            {detecting
+              ? "Reading the file…"
+              : guess
+                ? `Harbor thinks this is a ${guess === "REGULAR" ? "Regular" : "Tech"} CV. Pick the other type if that's wrong.`
+                : typeChoice
+                  ? "This type is used for the next upload."
+                  : "Harbor guesses Tech or Regular from the file, and you can change it before checking."}
           </p>
         </div>
+        {pendingFile && !detecting && guess && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-muted/60 px-3 py-2">
+            <p className="min-w-0 flex-1 truncate text-sm">
+              <span className="font-medium">{pendingFile.name}</span>
+              <span className="text-muted-foreground">
+                {" "}
+                · checks as {(typeChoice ?? guess) === "REGULAR" ? "Regular" : "Tech"}
+              </span>
+            </p>
+            <Button type="button" size="sm" disabled={uploading} onClick={() => void upload(pendingFile)}>
+              Upload and check
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={uploading}
+              onClick={() => {
+                setPendingFile(null);
+                setGuess(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        )}
         <input
           id="cv-upload"
           name="file"
           type="file"
           accept={ACCEPT}
-          disabled={uploading}
+          disabled={uploading || detecting}
           className="mt-3 block w-full cursor-pointer text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-primary-foreground disabled:cursor-not-allowed"
           onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
-            if (file) void upload(file);
+            if (file) void choose(file);
           }}
         />
         {uploading && <p className="mt-3 text-sm text-muted-foreground">Reading and checking…</p>}

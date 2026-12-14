@@ -1,3 +1,5 @@
+import { finnishTokens } from "@/lib/ats/finnish";
+
 const SUFFIXES = [
   "ational",
   "ization",
@@ -208,6 +210,41 @@ export const STOPWORDS = new Set([
   "yours",
   "yourself",
   "yourselves",
+  // Finnish function words and ad phrasing.
+  "alkaen",
+  "edellytamme",
+  "eduksi",
+  "etsimme",
+  "etta",
+  "haemme",
+  "haetaan",
+  "hakee",
+  "heti",
+  "ja",
+  "joka",
+  "jos",
+  "jotka",
+  "kanssa",
+  "kiinnostunut",
+  "kun",
+  "me",
+  "meilla",
+  "mutta",
+  "myos",
+  "noin",
+  "odotamme",
+  "olet",
+  "olla",
+  "on",
+  "ovat",
+  "plussaa",
+  "seka",
+  "sina",
+  "sinua",
+  "sinulla",
+  "sinulta",
+  "tai",
+  "toivomme",
 ]);
 
 /** Job-ad filler. These are not skills, even when a posting repeats them. */
@@ -334,6 +371,23 @@ export const FLUFF = new Set([
   "year",
   "years",
   "youll",
+  // Finnish posting words: "experience", "skill", "work", "language", "requirements".
+  "kokemus",
+  "taito",
+  "tyo",
+  "kieli",
+  "vaatimus",
+  "vaatimukset",
+  "osaaminen",
+  "osaamista",
+  "tehtava",
+  "tehtavat",
+  "hyva",
+  "hyvaa",
+  "hyvat",
+  "tyontekija",
+  "tyopaikka",
+  "tyoaika",
 ]);
 
 /**
@@ -374,13 +428,13 @@ const SYNONYM_GROUPS: string[][] = [
   ["rest", "rest api", "restful", "restful api"],
   [".net", "dotnet", "dot net"],
   ["customer service", "customer services", "asiakaspalvelu", "asiakaspalvelua", "asiakaspalvelussa"],
-  ["cash handling", "cashier", "kassa", "kassatyo", "kassatyontekija", "kateiskassa"],
+  ["cash handling", "cashier", "cash register", "kassa", "kassatyo", "kassatyontekija", "kateiskassa"],
   ["pos", "till", "point of sale", "kassa", "kassajarjestelma", "kassakone"],
   ["hygiene passport", "hygiene pass", "hygieniapassi", "hygieniapassin"],
   ["alcohol passport", "anniskelupassi", "anniskelupassin", "alcohol license", "alcohol licence"],
   ["food safety", "elintarvikehygienia", "omavalvonta"],
-  ["cleaning", "siivous", "siivousta", "siivooja", "siivoustyo"],
-  ["housekeeping", "hotellisiivous"],
+  ["cleaning", "siivous", "siivooja", "ikkunanpesu", "home cleaning", "office cleaning"],
+  ["housekeeping", "hotellisiivous", "hotel cleaning"],
   ["cleaning chemicals", "puhdistusaineet"],
   ["dishwashing", "tiskaus", "tiskaaja", "tiskari"],
   ["kitchen", "keittio", "kitchen work"],
@@ -393,9 +447,10 @@ const SYNONYM_GROUPS: string[][] = [
   ["packing", "pakkaus", "pakkaaminen"],
   ["delivery", "kuljetus", "jakelu"],
   ["driving licence", "driving license", "driver licence", "ajokortti", "b ajokortti", "b licence", "b license", "b-kortti"],
-  ["shift work", "shifts", "vuorotyo", "shift"],
-  ["weekends", "weekend", "viikonloppu", "viikonloput"],
+  ["shift work", "shifts", "vuorotyo", "vuoro", "shift"],
+  ["weekends", "weekend", "viikonloppu"],
   ["evenings", "evening", "illat", "ilta"],
+  ["mornings", "morning", "aamu", "aamut"],
   ["teamwork", "team work", "tiimityo"],
   ["punctuality", "punctual", "tasmallisyys"],
   ["finnish", "suomi", "suomen kieli", "finnish language"],
@@ -448,7 +503,9 @@ export function normalizeRaw(text: string) {
 export function tokenize(text: string) {
   return normalizeRaw(text)
     .split(/[^a-z0-9]+/)
-    .filter(Boolean);
+    .filter(Boolean)
+    // Finnish case endings and compounds collapse to base words ("siivouskokemusta" -> "siivous kokemus").
+    .flatMap((token) => finnishTokens(token));
 }
 
 function addSuffixStems(token: string, variants: Set<string>, depth: number) {

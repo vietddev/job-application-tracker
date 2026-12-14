@@ -12,7 +12,7 @@ type ApplicationRow = {
   company: string;
   role: string;
   jobUrl: string | null;
-  dateApplied: Date;
+  dateApplied: Date | null;
   salaryMin: { toString(): string } | number | null;
   salaryMax: { toString(): string } | number | null;
   salaryPeriod: SalaryPeriod;
@@ -33,7 +33,7 @@ export function toApplicationDTO(row: ApplicationRow): ApplicationDTO {
     company: row.company,
     role: row.role,
     jobUrl: row.jobUrl,
-    dateApplied: row.dateApplied.toISOString().slice(0, 10),
+    dateApplied: row.dateApplied ? row.dateApplied.toISOString().slice(0, 10) : null,
     salaryMin: decimalToNumber(row.salaryMin),
     salaryMax: decimalToNumber(row.salaryMax),
     salaryPeriod: row.salaryPeriod,
@@ -47,6 +47,14 @@ export function toApplicationDTO(row: ApplicationRow): ApplicationDTO {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/** Null stays null (no date yet); anything else must be a real calendar date. */
+export function toDateOrNull(value: string | null) {
+  if (value == null) return null;
+  const date = parseISODate(value);
+  if (!date) throw new Error("Invalid date");
+  return date;
 }
 
 function toDTO(row: ApplicationRow) {
@@ -110,7 +118,7 @@ export async function listApplications(userId: string, filters: Filters) {
 
   const rows = await prisma.application.findMany({
     where,
-    orderBy: [{ dateApplied: "desc" }, { createdAt: "desc" }],
+    orderBy: [{ dateApplied: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
   });
 
   const { salaryMin, salaryMax } = filterNumbers(filters);
@@ -133,8 +141,7 @@ export async function createApplication(
   input: ApplicationInput,
   extras?: ApplicationExtras,
 ) {
-  const dateApplied = parseISODate(input.dateApplied);
-  if (!dateApplied) throw new Error("Invalid date");
+  const dateApplied = toDateOrNull(input.dateApplied);
   const link = extras ? await resolveCvLink(userId, extras.cvFileId) : null;
 
   const row = await prisma.application.create({
@@ -164,8 +171,7 @@ export async function updateApplication(
   input: ApplicationInput,
   extras?: ApplicationExtras,
 ) {
-  const dateApplied = parseISODate(input.dateApplied);
-  if (!dateApplied) throw new Error("Invalid date");
+  const dateApplied = toDateOrNull(input.dateApplied);
 
   const data: Prisma.ApplicationUncheckedUpdateManyInput = {
     company: input.company,
@@ -205,10 +211,20 @@ export async function getApplication(userId: string, id: string) {
   return row ? toDTO(row) : null;
 }
 
+/** Today's calendar date in Helsinki, as a UTC-midnight Date for the DATE column. */
+function helsinkiToday() {
+  const iso = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Helsinki" }).format(new Date());
+  return parseISODate(iso);
+}
+
 export async function updateApplicationStage(userId: string, id: string, stage: Stage) {
+  const current = await owned(userId, id);
+  if (!current) return null;
+  // Dragging an undated card off Wishlist means "I applied today". Undated imports in other stages keep no date.
+  const stampToday = current.stage === "WISHLIST" && stage !== "WISHLIST" && current.dateApplied == null;
   const result = await prisma.application.updateMany({
     where: { id, userId },
-    data: { stage },
+    data: stampToday ? { stage, dateApplied: helsinkiToday() } : { stage },
   });
   if (result.count !== 1) return null;
   const row = await owned(userId, id);

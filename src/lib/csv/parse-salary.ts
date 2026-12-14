@@ -1,18 +1,8 @@
-import { parseMoneyToken, type SalaryPeriod } from "@/lib/salary";
+import { classifyPeriod, parseMoneyToken, PERIOD_TOKEN, type SalaryPeriod } from "@/lib/salary";
 
 export type SalaryParse =
   | { ok: true; min: number | null; max: number | null; period: SalaryPeriod }
   | { ok: false };
-
-const PERIOD_TOKEN =
-  /(?:per\s+hour|per\s+month|per\s+year|\/\s*hour|\/\s*month|\/\s*year|\/\s*kk|\/\s*mo|\/\s*yr|\/\s*h|\/\s*v)\b/gi;
-
-function classifyPeriod(match: string): SalaryPeriod {
-  const token = match.toLowerCase().replace(/\s+/g, "");
-  if (token === "/h" || token === "/hour" || token === "perhour") return "HOUR";
-  if (token === "/kk" || token === "/mo" || token === "/month" || token === "permonth") return "MONTH";
-  return "YEAR";
-}
 
 function extractPeriod(value: string): { text: string; period: SalaryPeriod } | null {
   const found = new Set<SalaryPeriod>();

@@ -17,7 +17,7 @@ export default async function DashboardPage() {
   if (!user) redirect("/api/auth/clear");
   const stats = await getDashboardStats(user.id);
   const firstName = user.name.split(" ")[0] || user.name;
-  const hour = new Date().getHours();
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Europe/Helsinki" }).format(new Date()));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
   return (

@@ -9,7 +9,23 @@ export type DuplicateFlag = {
   existingId: string | null;
   /** First row in this file with the same company and role. */
   canonicalIndex: number;
+  /**
+   * File-only match whose link or notes differ from every earlier copy, e.g. the same chain
+   * applied to at two locations. These import by default; exact repeats are still skipped.
+   */
+  distinct?: boolean;
 };
+
+type DuplicateRow = {
+  company: string;
+  role: string;
+  jobUrl?: string;
+  notes?: string;
+};
+
+function detailsKey(row: DuplicateRow) {
+  return [row.jobUrl, row.notes].map((value) => (value ?? "").trim().toLowerCase()).join("\0");
+}
 
 export function applicationKey(company: string, role: string) {
   return `${company.trim().toLowerCase()}\0${role.trim().toLowerCase()}`;
@@ -24,7 +40,7 @@ export function applicationKey(company: string, role: string) {
  * Rows missing a company or role are not treated as duplicates.
  */
 export function findDuplicateFlags(
-  rows: { company: string; role: string }[],
+  rows: DuplicateRow[],
   existing: ExistingApplication[],
 ): Array<DuplicateFlag | null> {
   const existingByKey = new Map<string, string>();
@@ -43,7 +59,23 @@ export function findDuplicateFlags(
     if (!firstIndex.has(key)) firstIndex.set(key, index);
   });
 
-  return rows.map((row) => {
+  // Details already seen per company + role, so an exact repeat of any earlier row is not "distinct".
+  const seenDetails = new Map<string, Set<string>>();
+  const distinctAt = rows.map((row) => {
+    if (!row.company.trim() || !row.role.trim()) return false;
+    const key = applicationKey(row.company, row.role);
+    const details = detailsKey(row);
+    const seen = seenDetails.get(key);
+    if (!seen) {
+      seenDetails.set(key, new Set([details]));
+      return false;
+    }
+    if (seen.has(details)) return false;
+    seen.add(details);
+    return true;
+  });
+
+  return rows.map((row, index) => {
     if (!row.company.trim() || !row.role.trim()) return null;
     const key = applicationKey(row.company, row.role);
     const existingId = existingByKey.get(key);
@@ -52,7 +84,8 @@ export function findDuplicateFlags(
       return { kind: "existing", existingId, canonicalIndex };
     }
     if ((counts.get(key) ?? 0) > 1) {
-      return { kind: "file", existingId: null, canonicalIndex };
+      const distinct = distinctAt[index];
+      return { kind: "file", existingId: null, canonicalIndex, distinct };
     }
     return null;
   });

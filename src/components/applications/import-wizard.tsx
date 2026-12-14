@@ -21,7 +21,6 @@ import {
   resolveImportPlan,
   type AnalyzedImportRow,
 } from "@/lib/csv/rows";
-import { todayInputValue } from "@/lib/format";
 import { cn } from "cn";
 
 type Step = "upload" | "map" | "preview" | "done";
@@ -109,14 +108,13 @@ export function ImportWizard({ existing }: { existing: ExistingApplication[] }) 
     if (!current.ok || current.imported + current.updated === 0) return;
     setPending(true);
     setError(null);
-    const today = todayInputValue();
     const response = await fetch("/api/applications/import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         rows: current.rows.map((row) => ({
           ...row,
-          dateApplied: row.dateApplied.trim() || today,
+          dateApplied: row.dateApplied.trim(),
         })),
       }),
     });

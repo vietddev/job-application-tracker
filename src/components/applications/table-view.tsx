@@ -163,7 +163,7 @@ function SortHead({
 
 function compare(a: ApplicationDTO, b: ApplicationDTO, key: SortKey) {
   if (key === "company" || key === "role") return a[key].localeCompare(b[key]);
-  if (key === "dateApplied") return a.dateApplied.localeCompare(b.dateApplied);
+  if (key === "dateApplied") return (a.dateApplied ?? "").localeCompare(b.dateApplied ?? "");
   if (key === "stage") return STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage);
   if (key === "match") return (a.matchScore ?? -1) - (b.matchScore ?? -1);
   return (

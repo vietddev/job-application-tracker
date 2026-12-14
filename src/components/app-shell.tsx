@@ -6,6 +6,8 @@ import { Anchor } from "lucide-react";
 import { LogoutButton } from "@/components/logout-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "cn";
+import { DemoBanner } from "@/components/demo-banner";
+import { isDemoEmail } from "@/lib/demo";
 import type { PublicUser } from "@/lib/types";
 
 const links = [
@@ -62,6 +64,7 @@ export function AppShell({
           </div>
         </div>
       </header>
+      {isDemoEmail(user.email) ? <DemoBanner /> : null}
       <main className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 sm:py-8">{children}</main>
     </div>
   );

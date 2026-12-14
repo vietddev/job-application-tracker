@@ -27,7 +27,7 @@ You need Node.js 20+ and PostgreSQL 14+.
    cp .env.example .env
    ```
 
-   `DATABASE_URL` is the only required variable. Example:
+   `DATABASE_URL` is the only required variable. (`npm install` works before `.env` exists, because `prisma generate` doesn't connect; migrations and the seed do need it.) Example:
 
    ```
    DATABASE_URL="postgresql://jobtracker:jobtracker@127.0.0.1:5432/jobtracker"
@@ -62,26 +62,35 @@ Seeding resets these two accounts and their applications. Both use the password 
 
 Log in as one, then the other, to confirm the lists never mix.
 
+The demo login is printed on the login page, so treat the demo account as public. While you're signed in as demo@harbor.dev, a banner says so and offers **Reset demo data**, which puts that account's applications and CVs back to the sample set. It never touches another account.
+
 ## What you can do
 
 - Sign up and log in. Passwords are hashed with bcrypt (cost 12). Sessions last 14 days, use an `HttpOnly` `SameSite=Lax` cookie, and are marked `Secure` in production.
-- Create, edit, and delete applications. Fields: company, role, job link, date applied, salary range, notes, and stage.
-- Switch between a Kanban board and a table. Drag a card to another column to change its stage. Sort the table by clicking a column header.
-- Filter both views by stage, company or role text, date applied, and an optional overlapping salary range.
-- Import a CSV from any spreadsheet. Harbor guesses the columns, lets you correct the mapping, and previews every row — including unreadable values and duplicates — before saving.
-- Upload a PDF or DOCX CV, up to 4 MB. Harbor reads the text on the server and stores that text, not the original file. You can keep more than one version, and rename or delete each one. A file over 4 MB is rejected in the browser before it is sent, because Vercel refuses request bodies over 4.5 MB.
+- Create, edit, and delete applications. Fields: company, role, job link, date applied, salary range (yearly, monthly, or hourly; `12.59€/h` works), notes, and stage. The date is optional: Wishlist items start without one, and only items past Wishlist count as applications on the dashboard.
+- Switch between a Kanban board and a table. Drag a card to another column to change its stage, or use the keyboard: focus a card, press Space to pick it up, the left and right arrows to move it, and Space to drop it (Enter opens it). Sort the table by clicking a column header.
+- Filter both views by stage, company or role text, date applied, and an optional overlapping salary range. On a phone the filters fold behind a Filters button.
+- Import a CSV from any spreadsheet. Harbor guesses the columns, lets you correct the mapping, and previews every row — including unreadable values and duplicates — before saving. Rows with no date stay undated (the preview counts them) instead of getting today's date. Two rows with the same company and role but a different link or notes (say, two locations of one chain) both import by default; exact repeats and roles already in your tracker are skipped by default.
+- Export the current view, or everything, as CSV. The export opens in Excel and imports back into Harbor.
+- Upload a PDF or DOCX CV, up to 4 MB. Before saving, Harbor reads the file and pre-selects its guess, **Tech** or **Regular** (café, shop, cleaning, warehouse and similar work); you can pick the other type, or leave it on auto. You can also switch a saved CV's type on its page. Harbor reads the text on the server and stores that text, not the original file. You can keep more than one version, and rename or delete each one. A file over 4 MB is rejected in the browser before it is sent, because Vercel refuses request bodies over 4.5 MB.
 - Read what Harbor extracted, including contact, summary, experience, education, projects, and skills. A section that wasn't found is called out. Harbor also flags a scanned page, a likely multi-column layout, text in tables or odd characters, and missing standard headings.
-- Get an estimated CV check from 0 to 100 as soon as a file uploads. It weighs ATS readability (30%), bullet quality (30%), section completeness (20%), and length and clarity (20%). The most important fixes come first and point at specific lines.
-- Paste a job description on an application, pick a CV version, and check an estimated fit from 0 to 100. It weighs keyword match (50%), experience relevance (30%), and the CV's overall quality (20%). Matched keywords and missing keywords are saved on the application, with the most repeated missing keywords highlighted. The latest score shows on the board and in the table. You can also upload a CV from the match panel.
-- On a CV, paste any job description — without creating an application — and get that same fit score. An optional job title and company are only labels. The result is not saved.
+- Tech CVs get an estimated CV check from 0 to 100 as soon as they upload. It weighs ATS readability (30%), bullet quality (30%), section completeness (20%), and length and clarity (20%). The most important fixes come first and point at specific lines. Regular CVs skip this check, because those jobs are usually hired without an ATS.
+- Paste a job description on an application, pick a CV version, and check an estimated fit from 0 to 100. For a Tech CV it weighs keyword match (50%), experience relevance (30%), and the CV's overall quality (20%). For a Regular CV it is keyword coverage alone: how many of the ad's requirements the CV mentions. Finnish ads work too: inflected and compound words ("suomen kielen taito", "viikonloppuvuorot", "siivouskokemus") are reduced to their base words before matching. Matched keywords and missing keywords are saved on the application, with the most repeated missing keywords highlighted. The latest score shows on the board and in the table. You can also upload a CV from the match panel.
+- On a CV, paste any job description — without creating an application — and get that same fit score. An optional job title and company are only labels. Each check is saved on that CV, so you can reopen, re-run, or delete it later. Deleting a CV also clears the scores it produced on applications.
 - Switch between a near-black dark theme (the default) and the light theme. The choice is remembered on this browser.
-- Read dashboard stats: totals, counts per stage, applications over the last six months, response rate, and offer rate.
+- Read dashboard stats: totals, counts per stage, applications over the last six months, response rate, and offer rate. The greeting follows Helsinki time.
 
 Response rate is `(Interviewing + Offer + Rejected) / everything except Wishlist`. Offer rate is `Offer / everything except Wishlist`. Both use the current stage, not a history of moves. Wishlist items are not treated as submitted.
 
 ## Authorization
 
 The UI hides other people's data, and the server enforces the same rule. Every query is scoped with the session's `userId`. Updates and deletes use `updateMany` / `deleteMany` with both the application id and `userId`, so a guessed id returns 404 and does not change the row. Session lookup hashes the cookie before comparing it to the database.
+
+Other protections:
+
+- After login, Harbor only redirects to a same-site path (`/login?next=…` can't send you to another site).
+- Login is rate limited in Postgres (serverless instances don't share memory): 5 failed attempts per email and 20 per IP in 15 minutes. The shared demo email is limited by IP only, since its password is public.
+- Every response sends a Content-Security-Policy (including `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a Referrer-Policy, and a Permissions-Policy.
 
 Check that locally:
 
@@ -102,7 +111,8 @@ APP_URL=http://127.0.0.1:3000 node scripts/verify-http.mjs
 | `npm run dev` | Development server |
 | `npm run build` | Generate the Prisma client and build |
 | `npm start` | Run the production build |
-| `npm run typecheck` | TypeScript |
+| `npm run typecheck` | Route types and TypeScript (works on a fresh clone) |
+| `npm test` | Unit tests (CSV, salary, matching, Finnish word forms, redirects) |
 | `npm run lint` | ESLint |
 | `npm run db:migrate` | Create and apply a dev migration |
 | `npm run db:seed` | Reset and load the demo accounts |

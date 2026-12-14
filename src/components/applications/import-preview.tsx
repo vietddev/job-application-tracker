@@ -34,6 +34,7 @@ export function ImportPreview({
 }) {
   const unreadable = rows.filter((row) => row.issues.length > 0).length;
   const duplicates = rows.filter((row) => row.duplicate).length;
+  const undated = rows.filter((row) => !row.dateApplied.trim()).length;
 
   return (
     <div className="space-y-3">
@@ -42,6 +43,7 @@ export function ImportPreview({
           {rows.length} {rows.length === 1 ? "row" : "rows"}
           {unreadable > 0 ? ` · ${unreadable} unreadable` : ""}
           {duplicates > 0 ? ` · ${duplicates} ${duplicates === 1 ? "duplicate" : "duplicates"}` : ""}
+          {undated > 0 ? ` · ${undated} without a date` : ""}
         </p>
         <div className="flex flex-wrap gap-2">
           {unreadable > 0 && (
@@ -147,7 +149,7 @@ function PreviewRow({
           error={messageFor(row.issues, "dateApplied")}
           hint={
             !row.dateApplied.trim()
-              ? "Empty dates use today."
+              ? "No date in the file. It's saved without one."
               : date.iso && date.iso !== row.dateApplied.trim()
                 ? formatDate(date.iso)
                 : null
@@ -235,7 +237,9 @@ function DuplicateChoices({
       ? "Company and role match a saved application. If several match, update changes the most recently edited one."
       : duplicate.canonicalIndex === index
         ? "This is the first copy in the file. Update existing keeps this row. Set later copies to Skip if you only want one."
-        : `Update existing replaces row ${duplicate.canonicalIndex + 1} with this one. Import anyway adds both.`;
+        : duplicate.distinct
+          ? `The link or notes differ from row ${duplicate.canonicalIndex + 1} (for example another location), so both are imported. Choose Skip if it's the same job.`
+          : `Update existing replaces row ${duplicate.canonicalIndex + 1} with this one. Import anyway adds both.`;
 
   return (
     <fieldset className="rounded-lg bg-muted/60 px-3 py-2">

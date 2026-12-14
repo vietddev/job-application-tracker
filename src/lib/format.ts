@@ -1,6 +1,7 @@
 import { periodSuffix, roundMoney, type SalaryPeriod } from "@/lib/salary";
 
-export function formatDate(isoDate: string) {
+export function formatDate(isoDate: string | null) {
+  if (!isoDate) return "No date";
   const [year, month, day] = isoDate.split("-").map(Number);
   if (!year || !month || !day) return isoDate;
   return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-US", {

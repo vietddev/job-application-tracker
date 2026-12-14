@@ -108,9 +108,9 @@ export function scoreJobMatch(input: {
     experience: experienceRelevance(input.experienceText, input.keywords, input.targetRole, input.jobDescription),
     quality: input.omitQuality ? 0 : clamp(input.overallScore),
   };
+  // Regular CVs are read by people, not an ATS: the score is plain keyword coverage of the ad.
   const weighted = input.omitQuality
-    ? (breakdown.keywords * MATCH_WEIGHTS.keywords + breakdown.experience * MATCH_WEIGHTS.experience) /
-      (MATCH_WEIGHTS.keywords + MATCH_WEIGHTS.experience)
+    ? breakdown.keywords
     : (breakdown.keywords * MATCH_WEIGHTS.keywords +
         breakdown.experience * MATCH_WEIGHTS.experience +
         breakdown.quality * MATCH_WEIGHTS.quality) /

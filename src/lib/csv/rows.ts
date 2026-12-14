@@ -116,7 +116,7 @@ export function defaultChoice(
 ): RowChoice {
   if (issues.length > 0) return "skip";
   if (!duplicate) return "import";
-  if (duplicate.kind === "file" && duplicate.canonicalIndex === index) return "import";
+  if (duplicate.kind === "file" && (duplicate.canonicalIndex === index || duplicate.distinct)) return "import";
   return "skip";
 }
 
@@ -250,7 +250,6 @@ export function toApplicationInput(
     notes: string;
     stage: string;
   },
-  today: string,
 ) {
   const issues = rowIssues(row);
   if (issues.length > 0) return { ok: false as const, message: issues[0].message };
@@ -266,7 +265,8 @@ export function toApplicationInput(
     company: row.company,
     role: row.role,
     jobUrl: row.jobUrl,
-    dateApplied: date.iso ?? today,
+    // No date in the file stays empty; the preview says so instead of stamping today.
+    dateApplied: date.iso ?? null,
     salaryMin: salary.min,
     salaryMax: salary.max,
     salaryPeriod: salary.period,

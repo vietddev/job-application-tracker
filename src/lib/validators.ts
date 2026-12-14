@@ -58,10 +58,14 @@ export const applicationSchema = z
     company: z.string().trim().min(1, "Company is required").max(120, "Company is too long"),
     role: z.string().trim().min(1, "Role is required").max(120, "Role is too long"),
     jobUrl: httpUrl,
+    // Empty means "not applied yet / unknown" (wishlist items, undated imports).
     dateApplied: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date")
-      .refine((value) => parseISODate(value) !== null, "Enter a real calendar date"),
+      .union([z.string(), z.null()])
+      .optional()
+      .transform((value) => (value ?? "").trim())
+      .refine((value) => value === "" || /^\d{4}-\d{2}-\d{2}$/.test(value), "Enter a valid date")
+      .refine((value) => value === "" || parseISODate(value) !== null, "Enter a real calendar date")
+      .transform((value) => (value === "" ? null : value)),
     salaryMin: money,
     salaryMax: money,
     salaryPeriod: z.enum(SALARY_PERIODS).default("YEAR"),

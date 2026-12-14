@@ -6,7 +6,7 @@ export const CV_TYPES = ["TECH", "REGULAR"] as const;
 export type CvType = (typeof CV_TYPES)[number];
 
 export const REGULAR_CV_NOTE =
-  "Regular jobs are usually hired without an ATS, so Harbor only checks how well your CV covers each job ad.";
+  "Regular jobs are usually hired without an ATS, so the score is simply how many of the job ad's keywords your CV covers.";
 
 /** Service work (café, shop, cleaning, warehouse) is a regular CV. Everything else is tech. */
 export function detectCvType(text: string): CvType {
