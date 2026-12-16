@@ -70,6 +70,8 @@ export function Board({
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const dragged = useRef(false);
+  const board = useRef<HTMLDivElement>(null);
+  const keyboardStartLeft = useRef(0);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }),
@@ -104,13 +106,39 @@ export function Board({
     const current = applications.find((application) => application.id === String(event.active.id));
     if (!current || current.stage === overStage) return;
     onMove(current.id, overStage);
+    if (event.activatorEvent instanceof KeyboardEvent) {
+      // The new column is sorted by date. Keep focus in view even if the moved
+      // card is now hundreds of rows away from the keyboard user's position.
+      const top = event.active.rect.current.initial?.top ?? 0;
+      requestAnimationFrame(() => {
+        const column = board.current?.querySelector<HTMLElement>(`[data-stage="${overStage}"]`);
+        if (!column) return;
+        let target = column;
+        let distance = Infinity;
+        for (const card of column.querySelectorAll<HTMLElement>("[data-card-id]")) {
+          const rect = card.getBoundingClientRect();
+          if (rect.top < 0 || rect.bottom > window.innerHeight) continue;
+          if (card.dataset.cardId === current.id) {
+            target = card;
+            break;
+          }
+          if (Math.abs(rect.top - top) < distance) {
+            target = card;
+            distance = Math.abs(rect.top - top);
+          }
+        }
+        target.focus({ preventScroll: true });
+      });
+    }
   }
 
   return (
     <DndContext
       sensors={sensors}
+      autoScroll={{ canScroll: (element) => element === board.current }}
       collisionDetection={collisionDetection}
       accessibility={{
+        restoreFocus: false,
         announcements,
         screenReaderInstructions: {
           draggable:
@@ -119,9 +147,15 @@ export function Board({
       }}
       onDragStart={(event: DragStartEvent) => {
         dragged.current = true;
+        if (event.activatorEvent instanceof KeyboardEvent) {
+          keyboardStartLeft.current = board.current?.scrollLeft ?? 0;
+        }
         setActiveId(String(event.active.id));
       }}
-      onDragCancel={() => {
+      onDragCancel={({ activatorEvent }) => {
+        if (activatorEvent instanceof KeyboardEvent) {
+          board.current?.scrollTo({ left: keyboardStartLeft.current, behavior: "instant" });
+        }
         setActiveId(null);
         window.setTimeout(() => {
           dragged.current = false;
@@ -134,7 +168,7 @@ export function Board({
         }, 0);
       }}
     >
-      <div className="flex snap-x gap-3 overflow-x-auto pb-4 xl:grid xl:grid-cols-5 xl:overflow-visible">
+      <div ref={board} className="flex snap-x gap-3 overflow-x-auto pb-4 [overflow-anchor:none] xl:grid xl:grid-cols-5 xl:overflow-visible">
         {STAGES.map((stage) => (
           <Column
             key={stage}
@@ -145,7 +179,8 @@ export function Board({
           />
         ))}
       </div>
-      <DragOverlay>
+      {/* The default drop animation scrolls the relocated card into view. */}
+      <DragOverlay dropAnimation={null}>
         {active ? <CardBody application={active} overlay /> : null}
       </DragOverlay>
     </DndContext>
@@ -169,6 +204,9 @@ function Column({
   return (
     <section
       ref={setNodeRef}
+      data-stage={stage}
+      tabIndex={-1}
+      aria-label={meta.label}
       className={cn(
         "flex w-64 shrink-0 snap-start flex-col rounded-xl p-2 ring-1 ring-foreground/10 xl:w-auto",
         meta.column,
@@ -237,6 +275,7 @@ function Card({
         )}
         {...attributes}
         {...listeners}
+        data-card-id={application.id}
         aria-label={`${application.role} at ${application.company}, ${STAGE_META[application.stage].label}`}
         onClick={open}
         onKeyDown={(event) => {

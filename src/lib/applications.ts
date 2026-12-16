@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import type { BulkMove } from "@/lib/bulk-move";
 import { resolveCvLink } from "@/lib/cv/link";
 import { parseMatchDetails } from "@/lib/cv/job-match";
 import { todayInputValue } from "@/lib/format";
@@ -242,6 +243,51 @@ export async function updateApplicationStage(userId: string, id: string, stage: 
   if (result.count !== 1) return null;
   const row = await owned(userId, id);
   return row ? toDTO(row) : null;
+}
+
+class StaleMoveError extends Error {}
+
+/** Apply only the reviewed versions. A concurrent edit rolls back the entire selection. */
+export async function moveApplications(userId: string, { before, changes }: BulkMove) {
+  const cutoff = parseISODate(before);
+  if (!cutoff) return null;
+  const byId = new Map(changes.map((item) => [item.id, item]));
+  const groups = new Map<Stage, BulkMove["changes"]>();
+  for (const change of changes) {
+    const group = groups.get(change.to) ?? [];
+    group.push(change);
+    groups.set(change.to, group);
+  }
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const undo: BulkMove["changes"] = [];
+      // Bound the size of each SQL predicate, including mixed-stage undo.
+      for (const [stage, group] of groups) {
+        for (let start = 0; start < group.length; start += 200) {
+          const batch = group.slice(start, start + 200);
+          const moved = await tx.application.updateManyAndReturn({
+            where: {
+              userId,
+              dateApplied: { lt: cutoff },
+              OR: batch.map(({ id, from, updatedAt }) => ({ id, stage: from, updatedAt })),
+            },
+            data: { stage },
+            select: { id: true, updatedAt: true },
+          });
+          if (moved.length !== batch.length) throw new StaleMoveError();
+          for (const row of moved) {
+            undo.push({
+              id: row.id, from: stage, to: byId.get(row.id)!.from, updatedAt: row.updatedAt.toISOString(),
+            });
+          }
+        }
+      }
+      return { before, changes: undo };
+    }, { timeout: 20_000 });
+  } catch (error) {
+    if (error instanceof StaleMoveError) return null;
+    throw error;
+  }
 }
 
 export async function deleteApplication(userId: string, id: string) {

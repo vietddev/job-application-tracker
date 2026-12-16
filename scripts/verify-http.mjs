@@ -84,6 +84,24 @@ const created = await request("/api/applications", {
 assert(created.status === 201, `create failed: ${created.status} ${created.text}`);
 const appId = created.json.application.id;
 
+const bulkPath = "/api/applications/bulk-move";
+const bulkBody = {
+  before: "2026-04-03",
+  changes: [{ id: appId, from: "APPLIED", to: "REJECTED", updatedAt: created.json.application.updatedAt }],
+};
+const moveBatch = (cookie, body) => request(bulkPath, { method: "POST", cookie, body });
+assert((await moveBatch(null, bulkBody)).status === 401, "anonymous bulk move");
+assert((await moveBatch(signupB.cookie, bulkBody)).status === 409, "foreign application moved");
+assert((await moveBatch(signupA.cookie, { ...bulkBody, before: "2026-04-02" })).status === 409, "cutoff must be exclusive");
+const stale = { ...bulkBody.changes[0], id: "gone", to: "OFFER" };
+const overlap = await moveBatch(signupA.cookie, { ...bulkBody, changes: [...bulkBody.changes, stale] });
+assert(overlap.status === 409, "stale batch accepted");
+const batch = await moveBatch(signupA.cookie, bulkBody);
+assert(batch.status === 200 && batch.json.moved === 1, "failed to roll back earlier batch or apply fresh batch");
+assert((await moveBatch(signupA.cookie, bulkBody)).status === 409, "replayed stale bulk move");
+assert((await moveBatch(signupA.cookie, batch.json.undo)).status === 200, "bulk undo failed");
+assert((await moveBatch(signupA.cookie, bulkBody)).status === 409, "ignored stale version after undo");
+
 const stolenList = await request("/api/applications", { cookie: signupB.cookie });
 assert(stolenList.status === 200, "user B list failed");
 assert(
@@ -207,4 +225,4 @@ if (demo.status === 200 && sam.status === 200) {
   );
 }
 
-console.log("HTTP auth and isolation checks passed.");
+console.log("HTTP auth, isolation, atomic bulk move and undo checks passed.");

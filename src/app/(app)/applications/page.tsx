@@ -34,6 +34,7 @@ export default async function ApplicationsPage({
         cvs={cvs}
         view={view}
         filtered={hasActiveFilters(filters)}
+        stageFilter={filters.stage}
         exportHref={exportApplicationsHref(filters)}
         exportAllHref={exportApplicationsHref(EMPTY_FILTERS)}
       />

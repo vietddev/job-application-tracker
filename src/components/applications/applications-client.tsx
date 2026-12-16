@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ApplicationDialog } from "@/components/applications/application-dialog";
 import { Board } from "@/components/applications/board";
+import { BulkMoveDialog } from "@/components/applications/bulk-move-dialog";
 import { TableView } from "@/components/applications/table-view";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -26,6 +27,7 @@ export function ApplicationsClient({
   cvs,
   view,
   filtered,
+  stageFilter,
   exportHref,
   exportAllHref,
   filters,
@@ -36,6 +38,7 @@ export function ApplicationsClient({
   cvs: CvSummary[];
   view: ViewMode;
   filtered: boolean;
+  stageFilter: Stage | "";
   exportHref: string;
   exportAllHref: string;
 }) {
@@ -110,7 +113,7 @@ export function ApplicationsClient({
                 : `${items.length} ${items.length === 1 ? "role" : "roles"}. Click a column header to sort.`}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
           <Link href="/applications/import" className={cn(buttonVariants({ variant: "outline" }))}>
             Import CSV
           </Link>
@@ -134,7 +137,8 @@ export function ApplicationsClient({
               Export all
             </a>
           ) : null}
-          <Button type="button" onClick={openCreate}>
+          <BulkMoveDialog applications={items} filtered={filtered} stageFilter={stageFilter} />
+          <Button type="button" className={filtered ? "col-span-2" : undefined} onClick={openCreate}>
             New application
           </Button>
         </div>
